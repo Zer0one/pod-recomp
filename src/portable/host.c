@@ -17,6 +17,8 @@
 #include "host.h"
 #include "dinput.h"
 #include "audio.h"
+#include "mixer.h"
+#include "winsock.h"
 #include "codec.h"
 #include "cd_audio.h"
 #include "compat.h"
@@ -101,6 +103,8 @@ static int capture_glide_frames;
 #endif
 static void (*screen_primary)(void);
 static struct { SDL_Scancode sc; unsigned at, hold; int phase; } keys[64];
+static struct { int x,y; unsigned at, hold; int phase; } clicks[64];
+static unsigned nclicks;
 static unsigned nkeys;
 
 static void make_dir(const char *path) {
@@ -168,7 +172,8 @@ static uint32_t vk_of(SDL_Scancode sc) {
     case SDL_SCANCODE_SPACE:return 32; case SDL_SCANCODE_UP:return 38;
     case SDL_SCANCODE_DOWN:return 40; case SDL_SCANCODE_LEFT:return 37;
     case SDL_SCANCODE_RIGHT:return 39; case SDL_SCANCODE_TAB:return 9;
-    default: { if (sc>=SDL_SCANCODE_A && sc<=SDL_SCANCODE_Z) return 'A'+sc-SDL_SCANCODE_A;
+    default: { if (sc>=SDL_SCANCODE_F1 && sc<=SDL_SCANCODE_F12) return 0x70+sc-SDL_SCANCODE_F1;
+        if (sc>=SDL_SCANCODE_A && sc<=SDL_SCANCODE_Z) return 'A'+sc-SDL_SCANCODE_A;
         if (sc>=SDL_SCANCODE_1 && sc<=SDL_SCANCODE_9) return '1'+sc-SDL_SCANCODE_1;
         if (sc==SDL_SCANCODE_0) return '0';
         SDL_Keycode k=SDL_GetKeyFromScancode(sc);
@@ -185,6 +190,7 @@ static void pump(void) {
     in_pump=1;
     int trace=win32hle_trace;
     if (window_log) win32hle_trace=1;
+    pod_mouse_pump();
     hle_screen_pump();
     win32hle_trace=trace;
     pod_audio_pump();
@@ -201,6 +207,17 @@ static void pump(void) {
     if (hle_first_hwnd() && now-last_heartbeat>=16) {
         hle_post_message(hle_first_hwnd(),0x113,1,0);
         last_heartbeat=now;
+    }
+    for (unsigned i=0;i<nclicks;i++) {
+        if (clicks[i].phase==0 && elapsed+300>=clicks[i].at) { /* point first, as a hand does */
+            hle_input_mouse(0x200,clicks[i].x,clicks[i].y); clicks[i].phase=1;
+        } else if (clicks[i].phase==1 && elapsed>=clicks[i].at) {
+            hle_input_mouse(0x201,clicks[i].x,clicks[i].y); clicks[i].phase=2;
+            fprintf(stderr,"[input] button down %d,%d at %u\n",clicks[i].x,clicks[i].y,elapsed);
+        } else if (clicks[i].phase==2 && elapsed>=clicks[i].at+clicks[i].hold) {
+            hle_input_mouse(0x202,clicks[i].x,clicks[i].y); clicks[i].phase=3;
+            fprintf(stderr,"[input] button up at %u\n",elapsed);
+        }
     }
     for (unsigned i=0;i<nkeys;i++) {
         if (keys[i].phase==0 && elapsed>=keys[i].at) {
@@ -283,6 +300,11 @@ static void dialog_diagnostic(uint32_t hwnd,uint32_t resource) {
     hle_scratch_release(mark);
 }
 
+static void add_click(const char *arg) {
+    unsigned at=0,hold=150; int x,y;
+    if (nclicks==64 || sscanf(arg,"%d,%d@%u+%u",&x,&y,&at,&hold)<3) { fprintf(stderr,"invalid --click %s\n",arg); exit(64); }
+    clicks[nclicks].x=x; clicks[nclicks].y=y; clicks[nclicks].at=at; clicks[nclicks++].hold=hold;
+}
 static void add_key(const char *arg) {
     char name[40]; unsigned at=0,hold=150;
     if (nkeys==64 || sscanf(arg,"%39[^@]@%u+%u",name,&at,&hold)<2) {
@@ -376,8 +398,9 @@ int main(int argc,char **argv) {
         else if (!strcmp(argv[i],"--capture-ms") && i+1<argc) capture_ms=(unsigned)strtoul(argv[++i],NULL,10);
         else if (!strcmp(argv[i],"--capture-every") && i+1<argc) capture_every=(unsigned)strtoul(argv[++i],NULL,10);
         else if (!strcmp(argv[i],"--key") && i+1<argc) add_key(argv[++i]);
+        else if (!strcmp(argv[i],"--click") && i+1<argc) add_click(argv[++i]);
         else { fprintf(stderr,"usage: pod [--dry-run] [--codec-probe] [--videos] [--game DIR] [--state-dir DIR] [--headless] [--trace]\n"
-            "  [--window-log] [--window-title TEXT] [--watchdog SECONDS] [--exit-after MS] [--key NAME@MS[+HOLD]]\n"
+            "  [--window-log] [--window-title TEXT] [--watchdog SECONDS] [--exit-after MS] [--key NAME@MS[+HOLD]] [--click X,Y@MS[+HOLD]]\n"
             "  [--decode-test INPUT.avi OUTPUT.bgr] [--decode-start FRAME] [--close-after MS]\n"
             "  [--cd-cue FILE.cue | --no-cd] [--cd-capture FILE.wav]\n"
             "  [--capture FILE.bmp] [--capture-ms MS] [--capture-every MS] [--audio-capture FILE.wav]\n"
@@ -452,6 +475,8 @@ int main(int argc,char **argv) {
     pod_compat_register(videos,POD_GUEST_DESKTOP_BPP);
     win32hle_register(pod_dinput_shims);
     win32hle_register(pod_audio_shims);
+    win32hle_register(pod_mixer_shims);
+    win32hle_register(pod_winsock_shims);
     win32hle_register(pod_cd_shims);
 #ifdef POD_SCENE_VERIFY
     if(scene_verify)pod_scene_verify_register();
@@ -535,6 +560,7 @@ int main(int argc,char **argv) {
     if (headless) SDL_setenv("SDL_AUDIODRIVER","dummy",1);
     pod_audio_init(audio_capture);
     if (pod_cd_init(cd_cue,cd_capture)) return 1;
+    pod_mouse_init();
     hle_screen_key_hook=on_key; hle_set_pump_hook(pump); hle_on_exit=finish;
     hle_dialog_hook=dialog_diagnostic;
     if (window_log) hle_proc_hook=window_diagnostic;

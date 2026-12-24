@@ -40,7 +40,9 @@ separately. A relocatable package is a further check beyond a local build.
 | `audio.c`, `cd_audio.c` | waveOut and MCI protocol, PCM queue accounting | Opaque PCM output contract; CD CUE/source reading |
 | `pcm_output.h` | Exact-format queue ownership and consumption contract | No SDL or guest callbacks |
 | `pcm_sdl.c` / `pod_pcm_sdl` | Independent SDL output queues | Standalone frontend backend |
-| `input_sdl.c` | SDL scancode to DIK translation | Standalone input adapter |
+| `mixer.c` | WINMM mixer lines and controls, gain of each PCM stream | Guest HLE ABI; no output device |
+| `winsock.c` | Winsock calls missing from the toolkit | Guest HLE ABI; host sockets |
+| `input_sdl.c` | SDL scancode to DIK translation, minimum length of a mouse press | Standalone input adapter |
 | `glide_bootstrap.c` | Experimental Glide guest ABI, TMU/palette/LFB ownership and state | HLE globals and current GDI presentation hook |
 | `glide_compat.c` / `pod_glide_compat` | PODX3DFX-specific renderer quiescence, semaphore/audio ordering, deferred graphics shutdown, WM_CLOSE publication order and virtual cursor-query policy | Guest HLE ABI; no OS, CLI, window ownership or process-exit policy |
 | `glide_texture.c` | Texture format conversion, mip layout and aspect coordinate scale | Native C data only |

@@ -263,6 +263,21 @@ static void audio_test(void) {
     CHECK(audio_done==2 && audio_closed==1);
     pod_audio_shutdown(); hle_free(memory); SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
+static void tap_test(void) {
+    SDL_Event down={.type=SDL_MOUSEBUTTONDOWN},up={.type=SDL_MOUSEBUTTONUP},got;
+    down.button.button=up.button.button=SDL_BUTTON_LEFT;
+    CHECK(!SDL_InitSubSystem(SDL_INIT_EVENTS)); pod_mouse_init();
+    SDL_FlushEvents(SDL_MOUSEBUTTONDOWN,SDL_MOUSEBUTTONUP);
+    SDL_PushEvent(&down); SDL_PushEvent(&up); pod_mouse_pump();
+    #define NEXT() SDL_PeepEvents(&got,1,SDL_GETEVENT,SDL_MOUSEBUTTONDOWN,SDL_MOUSEBUTTONUP)
+    CHECK(NEXT()==1 && got.type==SDL_MOUSEBUTTONDOWN); CHECK(NEXT()==0);
+    SDL_Delay(POD_CLICK_MS+5); pod_mouse_pump();
+    CHECK(NEXT()==1 && got.type==SDL_MOUSEBUTTONUP); pod_mouse_pump(); CHECK(NEXT()==0);
+    SDL_PushEvent(&down); SDL_Delay(POD_CLICK_MS+5); SDL_PushEvent(&up);
+    CHECK(NEXT()==1); CHECK(NEXT()==1 && got.type==SDL_MOUSEBUTTONUP);
+    #undef NEXT
+    SDL_SetEventFilter(NULL,NULL); SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}
 int main(void) {
     win32hle_register(pod_audio_shims);
     recomp_host_init(); win32hle_register(pod_dinput_shims);
@@ -270,7 +285,7 @@ int main(void) {
     CHECK(g_eax==0x543 && (g_edx & (1u<<23)));
     CPUID_impl(0,0,0,0);
     CHECK(g_eax==1 && g_ebx==0x756e6547 && g_ecx==0x6c65746e && g_edx==0x49656e69);
-    loader_test(); keyboard_test(); thread_test(); window_test(); audio_test();
+    loader_test(); keyboard_test(); thread_test(); window_test(); audio_test(); tap_test();
     printf("POD portable selftest: %d failures\n",failures);
     return failures!=0;
 }

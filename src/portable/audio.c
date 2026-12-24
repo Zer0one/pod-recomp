@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "audio.h"
+#include "mixer.h"
 
 enum { DONE=1, PREPARED=2, INQUEUE=16, MAX_HEADERS=256 };
 static pod_pcm_output *device;
@@ -123,6 +124,7 @@ static void write_wave(void) {
     unsigned bytes=spec.bits/8;
     for (uint32_t i=0;i<n/bytes;i++) {
         unsigned gain=(i%spec.channels)==1?volume>>16:volume&65535;
+        gain=(unsigned)((uint64_t)gain*pod_mixer_gain(POD_MIXER_WAVE)/65535);
         int value;
         if (bytes==1) { value=(int)samples[i]-128; value=value*(int)gain/65535; samples[i]=(uint8_t)(value+128); }
         else { int16_t v; memcpy(&v,samples+i*2,2); value=(int)v*(int)gain/65535; v=(int16_t)value; memcpy(samples+i*2,&v,2); }

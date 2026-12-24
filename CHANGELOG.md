@@ -17,6 +17,11 @@ versions follow [SemVer](https://semver.org/).
   `tools/catalog.py` and `run_lift.py` again to pick it up.
 - macOS: settings survive a restart. The runtime appended a new section to `Ubi.ini` on
   every write while the game reads the first one; keys are now updated in place.
+- macOS: the MUSIC and SOUND FX volumes in Options did nothing, because the host offered
+  no mixer. They now work and set the game's own volume, not the system's.
+- macOS: a quick click or trackpad tap could be missed by the menus, which read the mouse
+  at intervals. A press now lasts at least 50 ms.
+- macOS: opening NETWORK stopped the game on a missing Winsock function.
 
 ## [0.1.0] - 2026-11-02
 

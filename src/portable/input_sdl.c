@@ -40,3 +40,20 @@ static unsigned dik(int sc) {
 }
 
 void pod_keyboard_key(int scancode, int down) { pod_keyboard_dik(dik(scancode),down); }
+static uint32_t pressed_at[8];
+static SDL_Event held_release[8];
+static uint8_t release_held[8];
+static int SDLCALL hold_short_click(void *unused,SDL_Event *e) {
+    (void)unused;
+    if ((e->type!=SDL_MOUSEBUTTONDOWN && e->type!=SDL_MOUSEBUTTONUP) || e->button.button>=8) return 1;
+    unsigned b=e->button.button; uint32_t now=SDL_GetTicks();
+    if (e->type==SDL_MOUSEBUTTONDOWN) { pressed_at[b]=now; release_held[b]=0; return 1; }
+    if (now-pressed_at[b]>=POD_CLICK_MS) return 1;
+    held_release[b]=*e; release_held[b]=1; return 0;
+}
+void pod_mouse_init(void) { SDL_SetEventFilter(hold_short_click,NULL); }
+void pod_mouse_pump(void) {
+    for (unsigned b=0;b<8;b++) if (release_held[b] && SDL_GetTicks()-pressed_at[b]>=POD_CLICK_MS) {
+        release_held[b]=0; SDL_PushEvent(&held_release[b]);
+    }
+}

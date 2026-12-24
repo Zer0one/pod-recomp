@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "cd_audio.h"
+#include "mixer.h"
 
 enum { SECTOR=2352, SAMPLES=588, DEVICE=0xcd, STOP=525, PLAY=526, PAUSE=529 };
 static FILE *source,*capture;
@@ -110,6 +111,7 @@ void pod_cd_pump(void) {
         size_t n=remaining<sizeof bytes?(size_t)remaining:sizeof bytes;
         if (fread(bytes,1,n,source)!=n) { fprintf(stderr,"[cd] source read failed\n"); halt(8); return; }
         if (big_endian) for (size_t i=0;i<n;i+=2) { uint8_t v=bytes[i]; bytes[i]=bytes[i+1]; bytes[i+1]=v; }
+        pod_mixer_scale(POD_MIXER_CD,bytes,n);
         if (pod_pcm_write(output,bytes,(uint32_t)n)) { halt(8); return; }
         if (capture && n<=64u*1024u*1024u-capture_bytes) capture_bytes+=(uint32_t)fwrite(bytes,1,n,capture);
         queued_samples+=n/4; total_bytes+=n;

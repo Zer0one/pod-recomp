@@ -137,7 +137,9 @@ build/native/pod --headless --watchdog 20 --exit-after 9000 \
 
 `--key NAME@MS[+HOLD]` schedules SDL scancode transitions relative to host
 startup; the default hold is 150 ms. Times depend on startup speed and on
-skipped media. `--capture` captures one framebuffer at or after the deadline. With
+skipped media. `--click X,Y@MS[+HOLD]` does the same with the left mouse button, in
+the game's 640×480 coordinates. It posts to the guest and skips the SDL filter that keeps
+a short press down for 50 ms. `--capture` captures one framebuffer at or after the deadline. With
 `--capture-every MS`, it writes up to 64 numbered `PATH.000.bmp` samples,
 logging the elapsed host milliseconds and framebuffer sequence for each.
 Sampling does not validate the screen's content. `--trace` enables verbose HLE
