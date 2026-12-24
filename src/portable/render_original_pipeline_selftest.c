@@ -99,14 +99,17 @@ int main(int argc,char **argv) {
     unsigned ahead_left=red(frame,0,320,0,480),ahead_right=red(frame,320,640,0,480);
     CHECK(!ahead_left != !ahead_right);before++;
     mirror(&object,frame,0);pod_render_pipeline_counts(&after,&composed);
-    unsigned left=red(frame,176,320,0,96),right=red(frame,320,464,0,96),all=red(frame,0,640,0,480);
+    unsigned left=red(frame,175,325,20,120),right=red(frame,325,475,20,120),all=red(frame,0,640,0,480);
     fprintf(stderr,"ahead left=%u right=%u mirror left=%u right=%u all=%u\n",
         ahead_left,ahead_right,left,right,all);
     CHECK(after==before+1 && all==left+right);
     CHECK(!!left==!!ahead_right && !!right==!!ahead_left);
-    /* While it opens, the mirror has no visible area at first. */
-    mirror(&object,frame,0x5c);pod_render_pipeline_counts(&before,&composed);
-    CHECK(before==after && !red(frame,0,640,0,480));
+    CHECK(!frame[15*640+170] && !frame[124*640+479]); /* its black frame */
+    CHECK(frame[14*640+170]==0x001f && frame[125*640+479]==0x001f);
+    /* It opens from 20x20 pixels, without a frame. */
+    mirror(&object,frame,0x5c);
+    CHECK(!frame[55*640+310] && !frame[74*640+329]);
+    CHECK(frame[54*640+310]==0x001f && frame[74*640+330]==0x001f);
     CHECK(!asset_calls);CHECK(!pod_render_pipeline_select(POD_RENDER_SOFTWARE));
     CHECK(pod_render_pipeline_object(0,2,0,0,0)==0);
     pod_render_pipeline_close();CHECK(!pod_render_pipeline_error());

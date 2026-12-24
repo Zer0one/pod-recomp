@@ -11,6 +11,7 @@ typedef struct {
     uint32_t physical_width,physical_height,bounds[4],origin[2],viewport_border;
     int32_t clip_planes[4][3]; /* Common camera frustum normals, original 16.16. */
     uint8_t mirrored; /* Rear-view mirror pass: X runs right to left. */
+    uint32_t frame; /* black border around the mirror, in pixels */
 } pod_render_view;
 /* Original fixed-point lighting inputs set by the common scene/object owner.
  * These are values, not the renderer's output vertex-packet scratch area. */
@@ -24,8 +25,6 @@ int pod_render_pose_from_mmx(uint32_t object,pod_render_pose *pose);
 int pod_render_view_from_mmx(pod_render_view *view);
 /* The rear-view mirror pass 499C0C is drawing. */
 int pod_render_mirror_from_mmx(void);
-/* The mirror opens from its centre; at first it has no visible area. */
-int pod_render_mirror_closed_from_mmx(void);
 /* The MMX mirror stops at the nearer of the two distances (499CA2). The Glide
  * one goes as far as the main view: give it that limit for the pass. */
 void pod_render_mirror_distance(uint32_t distance);

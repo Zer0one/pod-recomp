@@ -37,9 +37,6 @@
         if(pod_render_pipeline_animation(g_eax,g_edx,g_ebx,g_ecx,MEM32(g_esp+4))){g_esp+=8;return;} \
         RECOMP_REGS_IN(); \
     } \
-    if((va)==0x49847cu) { \
-        RECOMP_REGS_OUT();pod_render_pipeline_effects_drawn();RECOMP_REGS_IN(); \
-    } \
     if((va)==0x4a7710u)pod_render_pipeline_new_cars(); \
     if((va)==0x496da8u)pod_render_pipeline_new_race(); \
     if(((va)==0x483ba8u || (va)==0x4842d8u) && pod_render_pipeline_background()) { \
@@ -50,6 +47,9 @@
     if((va)==0x427448u)pod_render_pipeline_mirror_sector(g_eax,g_edx,MEM32(g_edx+0x3c)); \
     if((va)==0x4267e4u || (va)==0x49847cu) { \
         RECOMP_REGS_OUT();pod_render_pipeline_mirror_world_drawn();RECOMP_REGS_IN(); \
+    } \
+    if((va)==0x49847cu) { \
+        RECOMP_REGS_OUT();pod_render_pipeline_effects_drawn();RECOMP_REGS_IN(); \
     } \
     if((va)==0x457660u || (va)==0x458280u) { \
         RECOMP_REGS_OUT(); \

@@ -230,7 +230,9 @@ track; with the depth buffer the picture is the same.
   under every glossy face near it. As in 004A2A48, only cars less than 70 units from the
   camera (sum of the three axes) have one, and the time-attack ghost never does.
 - **Rear-view mirror**: Glide draws it with the same 0049CAB4, so it gets the reflections,
-  glossy faces and sky too, before its cars. The MMX pass also shortens the far limit
+  glossy faces, sky and skid marks too, before its cars, and the smoke after them. It has the
+  rectangle of 004A6970: 300x100 pixels at (175,20) in a black frame of 5 pixels, opening
+  from the centre with the timing of the MMX border (006613C4). The MMX pass also shortens the far limit
   (00499CA2); with 3Dfx the mirror keeps the limit of the main view, otherwise the distant
   track is missing in front of the sky.
 - **"Wrong way" sign**: an animation attached to the camera, drawn by 00414BE8 (Glide
@@ -243,8 +245,8 @@ track; with the depth buffer the picture is the same.
 - **New race**: a circuit's Glide resources are released and loaded again. List heads that
   outlive a circuit (006A30D8) go back to their value from before it was loaded.
 
-Not reproduced yet: in the mirror, the black frame, skid marks and smoke. The mirror keeps the size, position
-and field of view of the MMX game. Reflections have been seen only in Sewer. The ghost car
+Remaining difference: the main view and the mirror keep the camera and field of view of the
+MMX game, so the mirror sees less sky than the Glide one. Reflections have been seen only in Sewer. The ghost car
 has not been checked in a race. The sign has been compared with the original by forcing the
 wrong-way counter (00538D88) in both games, not by driving the wrong way.
 

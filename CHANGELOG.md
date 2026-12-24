@@ -27,6 +27,8 @@ versions follow [SemVer](https://semver.org/).
   black holes. They now also reflect the cars.
 - macOS, 3Dfx drawing: the rear-view mirror had no sky or glossy floors, and distant track
   was missing from it.
+  It also has the size, position and black frame of the original 3Dfx game, and shows skid
+  marks and smoke.
 - macOS, 3Dfx drawing: the "wrong way" sign was opaque and hidden by nearby walls. It is now
   half transparent and always in front, as in the original 3Dfx game.
 - macOS, 3Dfx drawing: closing the program while a circuit loads no longer aborts it.

@@ -20,16 +20,18 @@ int pod_render_lighting_from_mmx(pod_render_lighting *lighting) {
 int pod_render_mirror_from_mmx(void) {
     return MEM32(0x4eab00)==0 && MEM32(0x62d8e0)==4;
 }
-/* 4844A0: X border in pixels, Y border in the aspect ratio of the screen. */
-static void mirror_border(int32_t *x,int32_t *y) {
-    int64_t width=(int32_t)MEM32(0x661240),height=(int32_t)MEM32(0x661244);
-    *x=(int32_t)MEM32(0x6613c4);
-    *y=width>0?(int32_t)(*x*((height<<16)/width)>>16):0;
-}
-int pod_render_mirror_closed_from_mmx(void) {
-    int32_t x,y;mirror_border(&x,&y);
-    return (int32_t)(MEM32(0x6613b0)-MEM32(0x6613ac))<=2*x ||
-        (int32_t)(MEM32(0x6613b8)-MEM32(0x6613b4))<=2*y;
+/* 4A6970: the Glide mirror grows to 300x100 in a black frame of 5 pixels, below
+ * the top of the screen. The MMX border (6613C4, from 5Ch to 0) times it here. */
+static void mirror_rectangle(pod_render_view *view) {
+    int32_t closed=(int32_t)MEM32(0x6613c4);
+    if(closed<0)closed=0;if(closed>0x5c)closed=0x5c;
+    uint32_t open=0x5cu-(uint32_t)closed,width=20+280*open/0x5c,height=20+80*open/0x5c;
+    view->frame=open/4<5?open/4:5; /* one more pixel each frame */
+    view->width=width;view->height=height;
+    view->bounds[0]=view->bounds[2]=0;view->bounds[1]=width-1;view->bounds[3]=height-1;
+    view->origin[0]=(view->physical_width-width)/2+view->frame;
+    view->origin[1]=0x41-height/2+view->frame;
+    view->viewport_border=0; /* 499718 has none */
 }
 static uint32_t mirror_distance;
 void pod_render_mirror_distance(uint32_t distance){mirror_distance=distance;}
@@ -49,13 +51,8 @@ int pod_render_view_from_mmx(pod_render_view *view) {
     for(unsigned i=0;i<12;i++)result.clip_planes[i/3][i%3]=(int32_t)MEM32(0x66c618+i*4);
     result.mirrored=(uint8_t)pod_render_mirror_from_mmx();
     if(result.mirrored) {
-        /* The Glide mirror lookup 499718 has no border: the original Glide
-         * pass resizes the viewport instead. Give it the same rectangle. */
-        if(pod_render_mirror_closed_from_mmx())return -1;
-        int32_t x,y;mirror_border(&x,&y);
-        result.bounds[1]-=2*(uint32_t)x;result.bounds[3]-=2*(uint32_t)y;
-        result.origin[0]+=(uint32_t)x;result.origin[1]+=(uint32_t)y;
-        result.viewport_border=0;
+        if(result.physical_width<310 || result.physical_height<125)return -1;
+        mirror_rectangle(&result);
         if(mirror_distance)result.distance_parameters[1]=mirror_distance;
     }
     if(!result.width || !result.height || !result.scale || !result.projection_parameter ||

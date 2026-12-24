@@ -26,8 +26,6 @@ Remaining for it:
 
 - A complete split-screen race with two players. All 16 circuits of the first menu page
   start and draw with Software and 3Dfx; complete races on them are still to be played.
-- 3Dfx: the frame, skid marks and smoke in the rear-view mirror
-  (docs/RENDER_UNIFICATION.md).
 - The championship end menu, which needs a finished race. Graphics Options is disabled by
   the original game.
 - Relift the separate Glide reference: six of its menu callbacks are still missing.

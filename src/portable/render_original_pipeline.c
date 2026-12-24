@@ -11,6 +11,7 @@ static struct {
     unsigned objects,frames;
     uint32_t mirror_lights;
     uint32_t mirror_camera; /* its track is being drawn, or 0 */
+    uint32_t mirror_effects; /* its cars are being drawn, or 0 */
     int pass; /* pass whose state is bound, or -1 */
     uint32_t skid_camera; /* postponed skid-mark pass, or 0 */
     int sky; /* drawn in the pending frame */
@@ -89,7 +90,6 @@ int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,ui
     if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE)return 0;
     if(pipeline.error[0])return 1; /* Host observes error; never mix renderers. */
     if(entry>=3){fail("unsupported object entry");return 1;}
-    if(pod_render_mirror_from_mmx() && pod_render_mirror_closed_from_mmx())return 1;
     if(begin_frame())return 1;
     int pass=pipeline.sign_drawing?POD_PASS_WRONG_WAY:pod_render_pass_from_mmx(caller,object);
     if(pass!=pipeline.pass) {
@@ -121,9 +121,28 @@ int pod_render_pipeline_animation(uint32_t object,uint32_t draw,uint32_t effect,
     }
     return 1;
 }
+/* Runs an MMX routine that draws skid marks (45D6D0) or one smoke (45CDEC). */
+static void wheel_effect(uint32_t address,uint32_t argument,uint32_t camera) {
+    if(pipeline.error[0])return;
+    recomp_func_t routine=recomp_lookup(address);
+    if(!routine){fail("wheel effect");return;}
+    /* They preserve every register except EAX, EDX and the flags, which mean
+     * nothing at the function entry this runs from. */
+    uint32_t function=g_cur_func,eax=g_eax,edx=g_edx;
+    g_eax=argument;g_edx=camera;PUSH32(g_esp,RECOMP_RETADDR);routine();
+    g_eax=eax;g_edx=edx;g_cur_func=function;
+}
+static void mirror_smoke(void) {
+    uint32_t camera=pipeline.mirror_effects,cars=MEM32(0x673344);
+    pipeline.mirror_effects=0;
+    if(!camera || pipeline.style==POD_RENDER_SOFTWARE)return;
+    for(uint32_t i=0;i<cars*4 && i<32;i++) /* 49A1DC..49A202 */
+        wheel_effect(0x45cdec,MEM32(0x6613e0+i*4),camera);
+}
 void pod_render_pipeline_effects_drawn(void) {
     uint32_t object=pipeline.sign.object,function=g_cur_func;
-    if(!object || pod_render_mirror_from_mmx())return;
+    if(pod_render_mirror_from_mmx()){mirror_smoke();return;}
+    if(!object)return;
     pipeline.sign.object=0;
     if(pipeline.style==POD_RENDER_SOFTWARE || pipeline.error[0])return;
     recomp_func_t routine=recomp_lookup(0x414be8);
@@ -164,15 +183,8 @@ static void glossy_and_sky(uint32_t camera) {
 }
 void pod_render_pipeline_world_drawn(void) {
     glossy_and_sky(0x66191c);
-    uint32_t camera=pipeline.skid_camera,function=g_cur_func;
-    if(!camera || pipeline.error[0])return;
-    recomp_func_t routine=recomp_lookup(0x45d6d0);
-    if(!routine){fail("skid-mark pass");return;}
-    /* The original routine preserves every register except EAX and the flags,
-     * which mean nothing at the function entry this runs from. */
-    uint32_t eax=g_eax;g_eax=camera;
-    PUSH32(g_esp,RECOMP_RETADDR);routine();g_eax=eax;
-    pipeline.skid_camera=0;g_cur_func=function;
+    if(pipeline.skid_camera)wheel_effect(0x45d6d0,pipeline.skid_camera,0);
+    pipeline.skid_camera=0;
 }
 void pod_render_pipeline_mirror_sector(uint32_t lights,uint32_t camera,uint32_t distance) {
     pod_render_mirror_distance(distance);
@@ -181,8 +193,11 @@ void pod_render_pipeline_mirror_sector(uint32_t lights,uint32_t camera,uint32_t 
 void pod_render_pipeline_mirror_world_drawn(void) {
     uint32_t camera=pipeline.mirror_camera;
     if(!camera || !pod_render_mirror_from_mmx())return;
-    pipeline.mirror_camera=0;
-    if(!pod_render_mirror_closed_from_mmx())glossy_and_sky(camera);
+    pipeline.mirror_camera=0;pipeline.mirror_effects=camera;
+    if(pipeline.style==POD_RENDER_SOFTWARE)return;
+    /* 49CAB4 gives the mirror the skid marks and smoke too; MMX does not. */
+    glossy_and_sky(camera);
+    pipeline.skid_camera=camera;wheel_effect(0x45d6d0,camera,0);pipeline.skid_camera=0;
 }
 int pod_render_pipeline_mirror_mesh(uint32_t function,uint32_t object,uint32_t camera) {
     if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || !pod_render_mirror_from_mmx())return 0;
@@ -201,18 +216,19 @@ void pod_render_pipeline_fence(uint32_t function,int after) {
         fail("unsupported frame target");return;
     }
     /* The Glide scene starts from a black buffer (49CA3E); without the MMX sky
-     * nothing else clears what the previous frame left here. */
-    if(pipeline.sky) {
-        pod_render_view area={.bounds={0,639,0,479}};
-        if(pod_render_mirror_from_mmx() && pod_render_view_from_mmx(&area)) {
-            fail("mirror area");return;
-        }
-        for(uint32_t y=area.bounds[2];y<=area.bounds[3] && y+area.origin[1]<480;y++) {
-            uint32_t left=area.origin[0]+area.bounds[0],right=area.origin[0]+area.bounds[1];
-            if(right>639)right=639;
-            if(left<=right)memset((uint8_t *)hle_ptr(buffer)+(y+area.origin[1])*pitch+left*2,0,(right-left+1)*2);
-        }
+     * nothing else clears what the previous frame left here. The mirror starts
+     * from a black rectangle, which shows around it as its frame (4A6AE2). */
+    uint32_t left=0,top=0,width=640,height=480;
+    int mirror=pod_render_mirror_from_mmx();
+    if(mirror) {
+        pod_render_view view;
+        if(pod_render_view_from_mmx(&view)){fail("mirror area");return;}
+        left=view.origin[0]-view.frame;width=view.width+2*view.frame;
+        top=view.origin[1]-view.frame;height=view.height+2*view.frame;
     }
+    if(mirror || pipeline.sky)
+        for(uint32_t y=top;y<top+height;y++)
+            memset((uint8_t *)hle_ptr(buffer)+y*pitch+left*2,0,width*2);
     if(pod_glide_offscreen_defer_submit_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480) ||
        pod_glide_offscreen_read_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480)) {
         fail("frame composition");return;
