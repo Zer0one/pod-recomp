@@ -5,6 +5,12 @@ versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Seven menu callbacks named only by a table in the data were missing from the lift, so
+  Options kept its placeholder texts and the control and car settings menus did not
+  respond. `tools/catalog.py` now seeds every code address held in relocated data. Run
+  `tools/catalog.py` and `run_lift.py` again to pick it up.
+
 ## [0.1.0] - 2026-11-02
 
 The first release: POD Gold (Ubi Soft, 1997), `PODMMX.EXE`, recompiled to C on pcrecomp's

@@ -6,7 +6,7 @@
 Two modules are lifted (run_lift.py): the game, and IR41_32.DLL, Intel's
 Indeo 4.1 codec, which the disc ships in INSTALL\\ for its videos and which
 Windows no longer has (docs/movies.md). Each gets disasm32's recursive
-descent, prologues and data scan, plus two kinds of extra seed:
+descent, prologues and data scan, plus three kinds of extra seed:
 
 * **Code addresses the program takes as immediates.** Watcom keeps switch
   tables in the code segment, right in front of the function that uses them.
@@ -17,12 +17,18 @@ descent, prologues and data scan, plus two kinds of extra seed:
   every `push imm32` / `mov ..., imm32` whose value is in the code segment,
   read from the bodies disasm32 found, is seeded and it runs again. The
   codec's hand-written assembly stores continuation addresses the same way.
+* **Code addresses in relocated data.** The menu scripts name their callbacks
+  by index into a table in DGROUP. The data scan rejects an entry whose
+  address follows a switch table, and seven callbacks went missing that way:
+  the menus called them, nothing ran, and Options kept its placeholder texts.
+  The base relocations say exactly which data words are addresses, so every
+  one that points into the code segment is seeded.
 * **work/seeds.json**, addresses runs found (indirect calls into code the
   scans missed), kept by pcrecomp's seed_from_log.py:
 
       py -3 ../tools/tools/disasm/seed_from_log.py scratch/run.log game/PODMMX.EXE --seeds work/seeds.json
 
-Both are derived from the game's disc, so they live in work/ and are never
+All are derived from the game's disc, so they live in work/ and are never
 committed (REPO_RULES section 3).
 """
 import json
@@ -78,8 +84,34 @@ def immediate_seeds(exe, cat):
     return out
 
 
+def data_pointer_seeds(exe):
+    """Code-section addresses held by relocated words outside the code section."""
+    import pefile
+    pe = pefile.PE(exe)
+    base = pe.OPTIONAL_HEADER.ImageBase
+    code = pe.sections[0]                       # AUTO / .text, first in both modules
+    if not code.Characteristics & 0x20000000:
+        sys.exit('%s: its first section is not code' % exe)
+    # Watcom leaves VirtualSize 0: the raw size bounds the section instead.
+    lo = code.VirtualAddress
+    hi = lo + max(code.Misc_VirtualSize, code.SizeOfRawData)
+    out = set()
+    for block in getattr(pe, 'DIRECTORY_ENTRY_BASERELOC', []):
+        for entry in block.entries:
+            if entry.type != 3 or lo <= entry.rva < hi:      # HIGHLOW, not in code
+                continue
+            target = pe.get_dword_at_rva(entry.rva)
+            if target is not None and lo <= target - base < hi:
+                out.add(target)
+    pe.close()
+    return out
+
+
 def catalog(exe, out, run_seeds):
     os.makedirs(os.path.dirname(out), exist_ok=True)
+    pointers = data_pointer_seeds(exe)
+    print('[catalog] %s: %d code addresses in relocated data' % (os.path.basename(exe), len(pointers)))
+    run_seeds = set(run_seeds) | pointers
     cat = disasm32(exe, out, run_seeds)
     imm = immediate_seeds(exe, cat) - {f['address'] for f in cat['functions']}
     name = os.path.basename(exe)
