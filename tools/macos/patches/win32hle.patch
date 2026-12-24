@@ -679,3 +679,75 @@
  int  hle_screen_open(const char *title, int fullscreen, int headless);
  void hle_screen_pump(void);
  extern int (*hle_screen_key_hook)(int sdl_scancode, int down);   /* nonzero: the host took the key */
+--- a/runtime/win32hle/kernel32_ext.c
++++ b/runtime/win32hle/kernel32_ext.c
+@@ -617,15 +617,63 @@
+     if (f) fclose(f);
+     RET((uint32_t)atoi(got ? buf : def), 4);
+ }
+-/* WritePrivateProfileStringA: append the key under a (possibly new) section;
+- * the reader takes the first match. A title that rewrites keys gets the
+- * in-place version when it needs it. */
++/* WritePrivateProfileStringA: set the key in place, in the first section of
++ * that name, which is the one the readers use. A null value removes the key
++ * and a null key the section, as on Windows. The new text replaces the file
++ * in one rename, so an interrupted write leaves the old settings. */
++static int ini_is_section(const char *line, const char *section) {
++    size_t n = strlen(section);
++    return line[0] == '[' && !strncasecmp(line + 1, section, n) && line[1 + n] == ']';
++}
+ static void k_WritePrivateProfileStringA(void) {         /* (sec,key,val,file) */
+     const char *sec = ASTR(0), *key = ASTR(1), *val = ASTR(2), *file = ASTR(3);
+-    if (file && sec && key) {
+-        FILE *f = ini_open(file, "a");
+-        if (f) { fprintf(f, "[%s]\n%s=%s\n", sec, key, val ? val : ""); fclose(f); }
++    if (!file || !sec) RET(key ? 0u : 1u, 4);            /* all null flushes the cache: nothing is cached */
++    char path[1024], temp[1040];
++    hle_host_path(file, path, sizeof path);
++    snprintf(temp, sizeof temp, "%s.new", path);
++    FILE *in = fopen(path, "r"), *out = fopen(temp, "w");
++    if (!out) { if (in) fclose(in); RET(0, 4); }
++    char line[4096];
++    size_t kl = key ? strlen(key) : 0;
++    enum { BEFORE, INSIDE, DONE } at = BEFORE;
++    int blanks = 0, start = 1, ended = 1;                /* blank lines held back; at a line start; last line had its newline */
++    while (in && fgets(line, sizeof line, in)) {
++        int whole = strchr(line, '\n') != NULL, first = start;
++        start = whole;
++        if (first && at == INSIDE && line[strspn(line, " \t\r\n")] == 0) { blanks++; continue; }
++        if (first && line[0] == '[') {
++            if (at == INSIDE) {                          /* the section ends without the key */
++                if (key && val) fprintf(out, "%s=%s\n", key, val);
++                at = DONE;
++            } else if (at == BEFORE && ini_is_section(line, sec)) {
++                at = INSIDE;
++                if (!key) continue;
++            }
++        } else if (at == INSIDE) {
++            if (!key) continue;
++            if (first && !strncasecmp(line, key, kl) && line[kl] == '=') {
++                for (; blanks; blanks--) fputc('\n', out);
++                if (val) fprintf(out, "%s=%s\n", key, val);
++                at = DONE;
++                while (!start && fgets(line, sizeof line, in)) start = strchr(line, '\n') != NULL;
++                ended = 1;
++                continue;
++            }
++        }
++        for (; blanks; blanks--) fputc('\n', out);
++        fputs(line, out);
++        ended = whole;
+     }
++    if (key && val && at != DONE) {
++        if (!ended) fputc('\n', out);
++        if (at == BEFORE) fprintf(out, "[%s]\n", sec);
++        fprintf(out, "%s=%s\n", key, val);
++    }
++    for (; blanks; blanks--) fputc('\n', out);
++    if (in) fclose(in);
++    int failed = ferror(out) != 0;
++    failed |= fclose(out) != 0;
++    if (failed || rename(temp, path)) { remove(temp); RET(0, 4); }
+     RET(1, 4);
+ }
+ 

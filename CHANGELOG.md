@@ -10,6 +10,8 @@ versions follow [SemVer](https://semver.org/).
   Options kept its placeholder texts and the control and car settings menus did not
   respond. `tools/catalog.py` now seeds every code address held in relocated data. Run
   `tools/catalog.py` and `run_lift.py` again to pick it up.
+- macOS: settings survive a restart. The runtime appended a new section to `Ubi.ini` on
+  every write while the game reads the first one; keys are now updated in place.
 
 ## [0.1.0] - 2026-11-02
 
