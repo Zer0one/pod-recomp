@@ -14,6 +14,9 @@ static struct {
     int pass; /* pass whose state is bound, or -1 */
     uint32_t skid_camera; /* postponed skid-mark pass, or 0 */
     int sky; /* drawn in the pending frame */
+    /* Postponed "wrong way" sign: arguments of its drawing routine. */
+    struct {uint32_t object,draw,effect,camera,sector;uint8_t attached;} sign;
+    int sign_drawing;
     char error[512];
 } pipeline;
 static void fail(const char *what) {
@@ -88,7 +91,7 @@ int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,ui
     if(entry>=3){fail("unsupported object entry");return 1;}
     if(pod_render_mirror_from_mmx() && pod_render_mirror_closed_from_mmx())return 1;
     if(begin_frame())return 1;
-    int pass=pod_render_pass_from_mmx(caller,object);
+    int pass=pipeline.sign_drawing?POD_PASS_WRONG_WAY:pod_render_pass_from_mmx(caller,object);
     if(pass!=pipeline.pass) {
         if(pod_glide_original_pass(pipeline.renderer,pass)){fail("scene pass");return 1;}
         pipeline.pass=pass;
@@ -104,6 +107,38 @@ int pod_render_pipeline_skid_marks(uint32_t camera) {
 }
 void pod_render_pipeline_skid_mark(void) {
     if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE)pod_render_raise_skid_mark_mmx();
+}
+/* 414648 of the Glide game leaves the sign out of the track, and 49CAB4 draws
+ * it last of all, half transparent, in the main view only (49D038..49D0D5). */
+int pod_render_pipeline_animation(uint32_t object,uint32_t draw,uint32_t effect,
+    uint32_t camera,uint32_t sector) {
+    if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || pipeline.error[0] ||
+       pipeline.sign_drawing || object!=MEM32(0x779360))return 0;
+    if(!pod_render_mirror_from_mmx()) {
+        pipeline.sign.object=object;pipeline.sign.draw=draw;pipeline.sign.effect=effect;
+        pipeline.sign.camera=camera;pipeline.sign.sector=sector;
+        pipeline.sign.attached=MEM8(0x5332e8);
+    }
+    return 1;
+}
+void pod_render_pipeline_effects_drawn(void) {
+    uint32_t object=pipeline.sign.object,function=g_cur_func;
+    if(!object || pod_render_mirror_from_mmx())return;
+    pipeline.sign.object=0;
+    if(pipeline.style==POD_RENDER_SOFTWARE || pipeline.error[0])return;
+    recomp_func_t routine=recomp_lookup(0x414be8);
+    if(!routine){fail("wrong way sign");return;}
+    uint32_t eax=g_eax,ebx=g_ebx,ecx=g_ecx,edx=g_edx;uint8_t attached=MEM8(0x5332e8);
+    MEM8(0x5332e8)=pipeline.sign.attached;pipeline.sign_drawing=1;
+    g_eax=object;g_edx=pipeline.sign.draw;g_ebx=pipeline.sign.effect;g_ecx=pipeline.sign.camera;
+    PUSH32(g_esp,pipeline.sign.sector);PUSH32(g_esp,RECOMP_RETADDR);routine();
+    pipeline.sign_drawing=0;MEM8(0x5332e8)=attached;
+    /* 49D0C6..49D0DC: the state the next frame starts from. */
+    if(pipeline.pass==POD_PASS_WRONG_WAY && !pipeline.error[0]) {
+        if(pod_glide_original_pass(pipeline.renderer,POD_PASS_CAR))fail("scene pass");
+        pipeline.pass=POD_PASS_CAR;
+    }
+    g_eax=eax;g_ebx=ebx;g_ecx=ecx;g_edx=edx;g_cur_func=function;
 }
 void pod_render_pipeline_smoke(uint32_t smoke) {
     if(pipeline.scene)pod_render_smoke_fade_mmx(smoke,pipeline.style!=POD_RENDER_SOFTWARE);

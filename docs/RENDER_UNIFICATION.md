@@ -207,8 +207,9 @@ the MMX routine that submits the object, and `pod_glide_original_pass` binds the
 | Time-attack ghost car | 6 | source alpha, 1 - source alpha | yes |
 | Car shadows, skid marks | 2 | zero, source alpha | no |
 | Smoke | 5 | source alpha, one | yes |
+| "Wrong way" sign | 0xB | source alpha, 1 - source alpha | no |
 
-The depth function is LEQUAL, as set at 0049CC57. MMX draws the skid marks (0045D6D0)
+The depth function is LEQUAL, as set at 0049CC57, and ALWAYS for the sign. MMX draws the skid marks (0045D6D0)
 before the world because it sorts its queue, so the pipeline postpones them until the
 entry of 004568EC. Two values also differ between the games and follow the selected
 renderer: skid marks lie 3/8 of the wheel radius above the road with Glide, and smoke
@@ -232,13 +233,20 @@ track; with the depth buffer the picture is the same.
   glossy faces and sky too, before its cars. The MMX pass also shortens the far limit
   (00499CA2); with 3Dfx the mirror keeps the limit of the main view, otherwise the distant
   track is missing in front of the sky.
+- **"Wrong way" sign**: an animation attached to the camera, drawn by 00414BE8 (Glide
+  00414BF0) like those of the track. Glide goes through the track again in mode 0xB only
+  for it, after the smoke and only in the main view, in front of everything (00414D0E). The
+  pipeline postpones its MMX call to the entry of 0049847C and drops it in the mirror.
+- **Lights**: nothing to add. 0049E9FC and 00427BDC only transform the headlights and the
+  track lights; the MMX routines (004999DC, 0042796C) are the same code and their results
+  are already copied for the Glide renderer.
 - **New race**: a circuit's Glide resources are released and loaded again. List heads that
   outlive a circuit (006A30D8) go back to their value from before it was loaded.
 
-Not reproduced yet: the light passes (0049E9FC and the second track traversal in mode 0xB),
-and in the mirror the black frame, skid marks and smoke. The mirror keeps the size, position
+Not reproduced yet: in the mirror, the black frame, skid marks and smoke. The mirror keeps the size, position
 and field of view of the MMX game. Reflections have been seen only in Sewer. The ghost car
-has not been checked in a race.
+has not been checked in a race. The sign has been compared with the original by forcing the
+wrong-way counter (00538D88) in both games, not by driving the wrong way.
 
 Evidence paths are relative to ignored `work/render-unification/`.
 The current live target is **640×480 RGB565**. A two-player split-screen race

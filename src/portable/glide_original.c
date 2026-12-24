@@ -507,8 +507,9 @@ int pod_glide_original_frame_begin(pod_glide_original *r) {
     put(r,0x5ede3c,UINT32_MAX);return 0;
 }
 /* Every value comes from the original scene routine 49CAB4, or 427544 for the
- * moving objects of a sector. The depth function (LEQUAL) is set at 49CC57. */
-static const struct { uint8_t mode,depth_write,constant_color;uint32_t color,blend[2]; }
+ * moving objects of a sector. The depth function is LEQUAL (49CC57), except for
+ * the "wrong way" sign, which nothing hides (414D0E). */
+static const struct { uint8_t mode,depth_write,constant_color;uint32_t color,blend[2],always; }
 pass_states[POD_PASS_COUNT]={
     [POD_PASS_SCENE]={4,1,0,0,{4,0}},
     [POD_PASS_REFLECTION]={7,1,0,0,{4,0}},
@@ -518,12 +519,15 @@ pass_states[POD_PASS_COUNT]={
     [POD_PASS_GHOST]={6,1,0,0,{1,5}},
     [POD_PASS_SHADOW]={2,0,1,0,{0,1}},
     [POD_PASS_SMOKE]={5,1,1,0xffffff,{1,4}},
+    [POD_PASS_WRONG_WAY]={0xb,0,0,0,{1,5},1},
 };
 static void pass_setup(void) {
     unsigned pass=g_eax;
+    uint32_t depth=pass_states[pass].always?7:3;
     uint32_t mask=pass_states[pass].depth_write,combine=1,color=pass_states[pass].color;
     uint32_t blend[4]={pass_states[pass].blend[0],pass_states[pass].blend[1],0,0};
     hle_call_guest(hle_resolve("_grDepthMask@4"),1,&mask);
+    hle_call_guest(hle_resolve("_grDepthBufferFunction@4"),1,&depth);
     hle_call_guest(hle_resolve("_grAlphaBlendFunction@16"),4,blend);
     if(pass_states[pass].constant_color) {
         hle_call_guest(hle_resolve("_guColorCombineFunction@4"),1,&combine);

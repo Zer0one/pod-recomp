@@ -31,6 +31,10 @@ int pod_render_pipeline_skid_marks(uint32_t camera);
 void pod_render_pipeline_world_drawn(void);
 /* Wheel effects at the entries of 45D56C and 45CDEC. */
 void pod_render_pipeline_skid_mark(void);
+/* Entry of 414BE8; nonzero means the original must not draw the animation now. */
+int pod_render_pipeline_animation(uint32_t object,uint32_t draw,uint32_t effect,
+    uint32_t camera,uint32_t sector);
+void pod_render_pipeline_effects_drawn(void);
 void pod_render_pipeline_smoke(uint32_t smoke);
 /* 4A7710 precedes the loading of all the cars; 496DA8 discards the circuit of
  * the previous race. */
