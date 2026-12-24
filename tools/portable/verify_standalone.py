@@ -34,7 +34,7 @@ def main():
     race_keys = [arg for key in ('ESC@6500', 'ENTER@7000', 'ENTER@7800',
                                 'ENTER@9000', 'ENTER@10500', 'ENTER@14000')
                  for arg in ('--key', key)]
-    cases = [('effects', 26000, race_keys),
+    cases = [('effects', 26000, ['--no-videos', *race_keys]),
              ('movies', 24000, ['--videos', '--key', 'ESC@7000'])]
     results = []
     for name, close_ms, extra in cases:

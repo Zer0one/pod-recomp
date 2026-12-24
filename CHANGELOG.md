@@ -10,6 +10,11 @@ versions follow [SemVer](https://semver.org/).
   original Software or the original 3Dfx drawing, over one shared game and its 2D. The
   choice is saved. Limited to 640x480 (docs/RENDER_UNIFICATION.md).
 
+### Changed
+- macOS: the intro videos play at start-up, like the original. Esc, Space or Enter skips
+  one; `--no-videos` turns them off, and so does a game folder without
+  `INSTALL/IR41_32.DLL`.
+
 ### Fixed
 - Software drawing: tyre smoke was solid white stripes. The game writes the opacity step
   into its own code as a 16-bit value, and the lift kept the placeholder. Run

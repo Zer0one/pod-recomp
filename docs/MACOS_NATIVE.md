@@ -174,7 +174,7 @@ Experimental media diagnostics:
 ```sh
 build/native/pod --codec-probe --watchdog 15
 build/native/pod --decode-test game/DATA/BINARY/VIDEO/LOGO.AVI work/logo.bgr --watchdog 30
-build/native/pod --videos --watchdog 30 --close-after 20000
+build/native/pod --watchdog 30 --close-after 20000
 ```
 
 The offline decoder runs the lifted codec through its installable-driver ABI;
@@ -182,13 +182,14 @@ its output is raw bottom-up BGR24. The public ABI follows Microsoft's
 [Video Compression Manager reference](https://learn.microsoft.com/windows/win32/multimedia/video-compression-manager-reference).
 The container reader and AVI shims are original host code. No FFmpeg code
 is embedded; its separate executable is only a verification reference.
-`--videos` enables the experimental read-only AVI/VfW host for POD's existing
-player. It exposes the video and audio streams, preserving audio-track
-selection. SDL's existing WAV loader converts a selected ADPCM stream to
+The read-only AVI/VfW host for POD's existing player is on by default.
+`--no-videos` turns it off, which scripted runs with key times need; without
+`INSTALL/IR41_32.DLL` videos are skipped, unless `--videos` requires them.
+It exposes the video and audio streams, preserving audio-track selection. SDL's existing WAV loader converts a selected ADPCM stream to
 PCM; the returned stream format/rate/length describe those PCM samples, so
 POD's waveOut-driven movie clock keeps working. This replaces the Windows
 wave mapper's compressed-audio conversion, rather than introducing a new
-ADPCM decoder or FFmpeg runtime dependency. It is not yet the default.
+ADPCM decoder or FFmpeg runtime dependency.
 Clips without audio now wait for their AVI timestamps at DrawDib presentation.
 This leaves decoding, seeking, and audio-clocked clips unchanged. The logo
 no longer completes in a fraction of a second; complete movie timing,

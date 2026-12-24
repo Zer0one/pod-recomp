@@ -86,7 +86,7 @@ void pod_render_probe_output(FILE *file);
 #define POD_GUEST_DESKTOP_BPP 0
 #endif
 
-static int headless, in_pump, videos, window_log;
+static int headless, in_pump, videos=1, window_log;
 static uint32_t close_requested;
 static int close_reported;
 static unsigned watchdog_seconds, exit_ms, close_ms, capture_ms=2000;
@@ -318,7 +318,7 @@ static void add_key(const char *arg) {
 }
 int main(int argc,char **argv) {
     const char *game=POD_SOURCE_DIR "/game",*state=POD_SOURCE_DIR "/work/native-state";
-    int run=1,codec_probe=0;
+    int run=1,codec_probe=0,codec_required=0;
     const char *window_title="POD Gold — native prototype";
 #ifdef POD_SCENE_VERIFY
     int scene_verify=0;
@@ -381,7 +381,8 @@ int main(int argc,char **argv) {
         else if (!strcmp(argv[i],"--no-cd")) no_cd=1;
         else if (!strcmp(argv[i],"--cd-cue") && i+1<argc) { cd_cue=argv[++i]; no_cd=0; }
         else if (!strcmp(argv[i],"--cd-capture") && i+1<argc) cd_capture=argv[++i];
-        else if (!strcmp(argv[i],"--videos")) videos=1;
+        else if (!strcmp(argv[i],"--videos")) videos=codec_required=1;
+        else if (!strcmp(argv[i],"--no-videos")) videos=codec_required=0;
         else if (!strcmp(argv[i],"--codec-probe")) codec_probe=1;
         else if (!strcmp(argv[i],"--dry-run")) run=0;
         else if (!strcmp(argv[i],"--headless")) headless=1;
@@ -399,7 +400,7 @@ int main(int argc,char **argv) {
         else if (!strcmp(argv[i],"--capture-every") && i+1<argc) capture_every=(unsigned)strtoul(argv[++i],NULL,10);
         else if (!strcmp(argv[i],"--key") && i+1<argc) add_key(argv[++i]);
         else if (!strcmp(argv[i],"--click") && i+1<argc) add_click(argv[++i]);
-        else { fprintf(stderr,"usage: pod [--dry-run] [--codec-probe] [--videos] [--game DIR] [--state-dir DIR] [--headless] [--trace]\n"
+        else { fprintf(stderr,"usage: pod [--dry-run] [--codec-probe] [--videos|--no-videos] [--game DIR] [--state-dir DIR] [--headless] [--trace]\n"
             "  [--window-log] [--window-title TEXT] [--watchdog SECONDS] [--exit-after MS] [--key NAME@MS[+HOLD]] [--click X,Y@MS[+HOLD]]\n"
             "  [--decode-test INPUT.avi OUTPUT.bgr] [--decode-start FRAME] [--close-after MS]\n"
             "  [--cd-cue FILE.cue | --no-cd] [--cd-capture FILE.wav]\n"
@@ -466,7 +467,10 @@ int main(int argc,char **argv) {
     if (codec_probe || videos) {
         char codec_path[PATH_MAX];
         snprintf(codec_path,sizeof codec_path,"%s/INSTALL/IR41_32.DLL",game_path);
-        if (pod_codec_map(codec_path)) return 1;
+        if (!codec_probe && !codec_required && access(codec_path,R_OK)) {
+            fprintf(stderr,"[pod] no INSTALL/IR41_32.DLL in the game folder; videos skipped\n");
+            videos=0;
+        } else if (pod_codec_map(codec_path)) return 1;
     }
     hle_set_drive('C',game_path); hle_set_drive('D',game_path);
     hle_set_overlay(game_path,state_path);
@@ -495,7 +499,7 @@ int main(int argc,char **argv) {
     pod_glide_compat_bind();
 #endif
     if (recomp_host_boot_permissive(image)) return 1;
-    fprintf(stderr,"[pod] native host; videos=%s; PCM effects via SDL; state=%s\n",videos?"experimental IV41 + SDL-converted audio":"skipped",state_path);
+    fprintf(stderr,"[pod] native host; videos=%s; PCM effects via SDL; state=%s\n",videos?"IV41 + SDL-converted audio":"skipped",state_path);
     if (strcmp(POD_GUEST_IMAGE,"PODMMX.EXE"))
         fprintf(stderr,"[pod] alternate executable probe: %s; experimental renderer, fidelity unqualified\n",POD_GUEST_IMAGE);
     if (codec_probe) {
