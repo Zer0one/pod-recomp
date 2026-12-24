@@ -11,6 +11,9 @@ versions follow [SemVer](https://semver.org/).
   choice is saved. Limited to 640x480 (docs/RENDER_UNIFICATION.md).
 
 ### Fixed
+- Software drawing: tyre smoke was solid white stripes. The game writes the opacity step
+  into its own code as a 16-bit value, and the lift kept the placeholder. Run
+  `run_lift.py` again to pick it up.
 - Seven menu callbacks named only by a table in the data were missing from the lift, so
   Options kept its placeholder texts and the control and car settings menus did not
   respond. `tools/catalog.py` now seeds every code address held in relocated data. Run

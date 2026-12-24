@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.join(_TOOLS, 'lift'))
 sys.path.insert(0, os.path.join(_TOOLS, 'pe'))
 
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32           # noqa: E402
-from capstone.x86 import X86_OP_MEM                         # noqa: E402
+from capstone.x86 import X86_OP_IMM, X86_OP_MEM             # noqa: E402
 from generate import (EXTENT_REACH, find_splits, true_extent,  # noqa: E402
                       linear_disassemble_function, lift_function_linear, write_chunk)
 from lift32 import Lifter                                   # noqa: E402
@@ -75,8 +75,9 @@ PATCHES = {
 }
 
 
-def find_patch_sites(md, code, cs, ce, fns):
-    """VAs inside the code that the program itself writes a dword to.
+def find_patch_sites(md, code, cs, ce, fns, size=4):
+    """VAs inside the code that the program itself writes a dword to (or, with
+    size 2, a word: see WordPatchLifter).
 
     POD's font blitter patches its own immediates before it runs: `mov
     [0x4D8499], ecx` writes the glyph width into the `cmp ecx, 0x1234567` a
@@ -96,10 +97,38 @@ def find_patch_sites(md, code, cs, ce, fns):
             if insn.mnemonic != 'mov' or not insn.operands:
                 continue
             d = insn.operands[0]
-            if (d.type == X86_OP_MEM and d.size == 4 and d.mem.base == 0
+            if (d.type == X86_OP_MEM and d.size == size and d.mem.base == 0
                     and d.mem.index == 0 and cs <= d.mem.disp < ce):
                 sites.add(d.mem.disp & 0xFFFFFFFF)
     return sites
+
+
+class WordPatchLifter(Lifter):
+    """Lifter, plus self-modified 16-bit immediates, which the toolkit's
+    patch_sites do not cover.
+
+    POD's software span for tyre smoke stores each row's opacity step into
+    the `add bx, 0x1021` of its own loop (4D5CC7 -> 4D5CED). With the file's
+    placeholder the opacity wraps every 16 pixels: solid white stripes.
+    """
+    def __init__(self, *args, word_patch_sites=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.word_patch_sites = word_patch_sites
+
+    def lift_instruction(self, insn):
+        lines = super().lift_instruction(insn)
+        site = insn.address + insn.size - 2
+        if site not in self.word_patch_sites:
+            return lines
+        placeholder = int.from_bytes(bytes(insn.bytes[-2:]), 'little')
+        if not any(o.type == X86_OP_IMM and o.size == 2 and (o.imm & 0xFFFF) == placeholder
+                   for o in insn.operands):
+            return lines
+        literal, live = '0x%Xu' % placeholder, 'MEM16(0x%08Xu)' % site
+        patched = [line.replace(literal, live) for line in lines]
+        if patched == lines:
+            raise ValueError('word immediate at 0x%08X was not lifted as %s' % (site, literal))
+        return patched
 
 
 def apply_patches(body, patches):
@@ -166,11 +195,17 @@ def lift(path, catalog, md, out, patches=None):
     patch_sites = find_patch_sites(md, code, cs, ce, [(a, f['end']) for a, f in byaddr.items()])
     print('[*]   %d self-modified immediates%s' % (len(patch_sites), (': ' + ', '.join(
         '0x%08X' % s for s in sorted(patch_sites))) if len(patch_sites) <= 30 else ''))
+    word_sites = find_patch_sites(md, code, cs, ce,
+                                  [(a, f['end']) for a, f in byaddr.items()], size=2)
+    if word_sites:
+        print('[*]   self-modified word immediates: ' +
+              ', '.join('0x%08X' % s for s in sorted(word_sites)))
     # Known targets become RECOMP_CALL; anything else a decoded `call` names
     # becomes RECOMP_ICALL, which reports at run time instead of failing the build.
     # precise carry: adc/sbb take their carry from the flag state that set it.
-    lifter = Lifter(iat_map=iat, lifted=set(byaddr), patch_sites=patch_sites,
-                    precise_carry=True, precise_sbb=True)
+    lifter = WordPatchLifter(iat_map=iat, lifted=set(byaddr), patch_sites=patch_sites,
+                             word_patch_sites=word_sites,
+                             precise_carry=True, precise_sbb=True)
     starts = {a for a in byaddr if byaddr[a].get('entry_kind') != 'alias'}
     starts -= find_splits(md, code, cs, ce, starts)
 
