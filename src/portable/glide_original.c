@@ -39,6 +39,7 @@ struct pod_glide_original {
     pod_glide_original_reader read;void *reader_opaque;uint32_t reader;
     int resources_ready,resources_failed;
     uint32_t sectors,sector_count; /* 58h-byte track records, as at 5BFF78 */
+    uint32_t reflected_car,reflected_bit;
     int sky; /* 0 before a circuit is loaded */
     /* What precedes the circuit: the cars, kept from one race to the next. */
     struct {int set;pod_glide_allocation *allocations;pod_glide_model *models;uint32_t counts[3],placements;} before_world;
@@ -72,6 +73,7 @@ void pod3dfx_sub_0048E32C(void);
 void pod3dfx_sub_004CCD78(void);
 void pod3dfx_sub_004A1354(void);
 void pod3dfx_sub_004A14A8(void);
+void pod3dfx_sub_004A25AC(void);
 void pod3dfx_sub_00497E60(void);
 void pod3dfx_sub_0048D014(void);
 void pod3dfx_sub_0049845C(void);
@@ -392,6 +394,9 @@ void pod_glide_original_close(pod_glide_original *r) {
     pod_glide_original_resources_clear(r);
 #endif
     if(r->packet)hle_free(hle_ptr(r->packet));
+#ifdef POD_GLIDE_OBJECT_BLOCK
+    if(r->reflected_car)hle_free(hle_ptr(r->reflected_car));
+#endif
     if(r->data)hle_free(r->data);
     free(r);
 }
@@ -506,6 +511,7 @@ int pod_glide_original_frame_begin(pod_glide_original *r) {
 static const struct { uint8_t mode,depth_write,constant_color;uint32_t color,blend[2]; }
 pass_states[POD_PASS_COUNT]={
     [POD_PASS_SCENE]={4,1,0,0,{4,0}},
+    [POD_PASS_REFLECTION]={7,1,0,0,{4,0}},
     [POD_PASS_GLOSSY]={8,1,0,0,{1,5}},
     [POD_PASS_MOVING]={0xa,1,0,0,{4,0}},
     [POD_PASS_CAR]={0,1,0,0,{4,0}},
@@ -778,6 +784,10 @@ int pod_glide_original_chrome_file(pod_glide_original *r,const pod_glide_origina
        asset_skip(input,(uint64_t)sections*4))return -1;
     return pod_glide_original_textures_load(r,input,"chrome",10);
 }
+static void reflect(void) {
+    PUSH32(g_esp,active->reflected_bit);PUSH32(g_esp,RECOMP_RETADDR);
+    pod3dfx_sub_004A25AC();g_esp+=4;
+}
 /* Sector record of a track mesh with glossy faces, found by 4A14A8 among those
  * with a group number at +1Fh (triangles) or +39h (quads). */
 uint32_t pod_glide_original_glossy(const pod_glide_original *r,uint32_t object) {
@@ -786,6 +796,33 @@ uint32_t pod_glide_original_glossy(const pod_glide_original *r,uint32_t object) 
         if(MEM32(sector)==object)return MEM32(sector+0x3c)?sector:0;
     }
     return 0;
+}
+/* 4A2B62..4A2BC3: clear the cars already reflected by each group of faces. */
+void pod_glide_original_reflections_begin(pod_glide_original *r) {
+    uint32_t groups;uint16_t count;
+    if(!r || active || !r->sectors)return;
+    memcpy(&groups,r->data+0x6da514-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(&count,r->data+0x6da518-POD_GLIDE_IMAGE_BASE,2);
+    for(unsigned i=0;groups && i<count;i++)MEM32(groups+i*0x34+0x30)=0;
+}
+int pod_glide_original_reflection(pod_glide_original *r,uint32_t sector,
+    const int32_t center[3],
+    uint32_t object,const pod_render_pose *pose,uint32_t car_bit,
+    uint32_t camera,uint32_t light_context) {
+    if(!r || active || r->resources_failed || !sector || !center || !object || !pose || !camera)return -1;
+    /* 4A25AC reads the matrix, position and body model of a car, and the middle
+     * of the sector mesh through mesh+34h. The bit is its stack argument. */
+    if(!r->reflected_car && !(r->reflected_car=hle_va(hle_alloc(0x9c))))return -1;
+    uint32_t car=r->reflected_car;
+    memset(hle_ptr(car),0,0x9c);
+    for(unsigned i=0;i<9;i++)MEM32(car+0x48+i*4)=(uint32_t)pose->matrix[i];
+    for(unsigned i=0;i<3;i++)MEM32(car+0x6c+i*4)=(uint32_t)pose->position[i];
+    MEM32(car+0x78)=object;MEM8(object+6)=pose->draw_type;
+    uint32_t mesh=MEM32(sector),node=car+0x80,previous=MEM32(mesh+0x34);
+    for(unsigned i=0;i<3;i++)MEM32(node+0x10+i*4)=(uint32_t)center[i];
+    MEM32(mesh+0x34)=node;r->reflected_bit=car_bit;
+    int result=invoke(r,reflect,sector,light_context,car,camera,0,0);
+    MEM32(mesh+0x34)=previous;return result;
 }
 int pod_glide_original_draw_glossy(pod_glide_original *r,uint32_t sector,
     uint32_t camera,uint32_t light_context) {

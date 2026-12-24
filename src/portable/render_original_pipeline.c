@@ -10,6 +10,7 @@ static struct {
     pod_render_style style;int pending;
     unsigned objects,frames;
     uint32_t mirror_lights;
+    uint32_t mirror_camera; /* its track is being drawn, or 0 */
     int pass; /* pass whose state is bound, or -1 */
     uint32_t skid_camera; /* postponed skid-mark pass, or 0 */
     int sky; /* drawn in the pending frame */
@@ -107,19 +108,27 @@ void pod_render_pipeline_skid_mark(void) {
 void pod_render_pipeline_smoke(uint32_t smoke) {
     if(pipeline.scene)pod_render_smoke_fade_mmx(smoke,pipeline.style!=POD_RENDER_SOFTWARE);
 }
-void pod_render_pipeline_world_drawn(void) {
-    if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE && !pipeline.error[0] &&
-       pod_original_scene_has_glossy(pipeline.scene) && !begin_frame()) {
+/* What the Glide scene draws around the track before the cars and the effects,
+ * ahead and in the rear-view mirror (49CAB4 draws both). */
+static void glossy_and_sky(uint32_t camera) {
+    if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || pipeline.error[0])return;
+    if(pod_original_scene_has_glossy(pipeline.scene) && !begin_frame()) {
+        /* The Glide scene reflects the cars first of all (49CACA). The depth
+         * buffer gives the same picture here, before the faces cover them. */
+        if(pod_glide_original_pass(pipeline.renderer,POD_PASS_REFLECTION) ||
+           pod_original_scene_reflections(pipeline.scene)){fail("car reflections");return;}
         if(pod_glide_original_pass(pipeline.renderer,POD_PASS_GLOSSY) ||
            pod_original_scene_glossy(pipeline.scene)){fail("glossy faces");return;}
         pipeline.pass=-1;
     }
-    if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE && !pipeline.error[0] &&
-       pod_original_scene_has_sky(pipeline.scene) && !begin_frame()) {
+    if(!pipeline.error[0] && pod_original_scene_has_sky(pipeline.scene) && !begin_frame()) {
         /* 49CCC1..49CD66: after the world, before anything blended over it. */
-        if(pod_original_scene_sky(pipeline.scene)){fail("sky");return;}
+        if(pod_original_scene_sky(pipeline.scene,camera)){fail("sky");return;}
         pipeline.pass=-1;pipeline.sky=1;
     }
+}
+void pod_render_pipeline_world_drawn(void) {
+    glossy_and_sky(0x66191c);
     uint32_t camera=pipeline.skid_camera,function=g_cur_func;
     if(!camera || pipeline.error[0])return;
     recomp_func_t routine=recomp_lookup(0x45d6d0);
@@ -130,7 +139,16 @@ void pod_render_pipeline_world_drawn(void) {
     PUSH32(g_esp,RECOMP_RETADDR);routine();g_eax=eax;
     pipeline.skid_camera=0;g_cur_func=function;
 }
-void pod_render_pipeline_mirror_sector(uint32_t lights){pipeline.mirror_lights=lights;}
+void pod_render_pipeline_mirror_sector(uint32_t lights,uint32_t camera,uint32_t distance) {
+    pod_render_mirror_distance(distance);
+    pipeline.mirror_lights=lights;pipeline.mirror_camera=camera;
+}
+void pod_render_pipeline_mirror_world_drawn(void) {
+    uint32_t camera=pipeline.mirror_camera;
+    if(!camera || !pod_render_mirror_from_mmx())return;
+    pipeline.mirror_camera=0;
+    if(!pod_render_mirror_closed_from_mmx())glossy_and_sky(camera);
+}
 int pod_render_pipeline_mirror_mesh(uint32_t function,uint32_t object,uint32_t camera) {
     if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || !pod_render_mirror_from_mmx())return 0;
     if(function!=0x457660)return 1;
@@ -149,7 +167,17 @@ void pod_render_pipeline_fence(uint32_t function,int after) {
     }
     /* The Glide scene starts from a black buffer (49CA3E); without the MMX sky
      * nothing else clears what the previous frame left here. */
-    if(pipeline.sky)memset(hle_ptr(buffer),0,(size_t)pitch*480);
+    if(pipeline.sky) {
+        pod_render_view area={.bounds={0,639,0,479}};
+        if(pod_render_mirror_from_mmx() && pod_render_view_from_mmx(&area)) {
+            fail("mirror area");return;
+        }
+        for(uint32_t y=area.bounds[2];y<=area.bounds[3] && y+area.origin[1]<480;y++) {
+            uint32_t left=area.origin[0]+area.bounds[0],right=area.origin[0]+area.bounds[1];
+            if(right>639)right=639;
+            if(left<=right)memset((uint8_t *)hle_ptr(buffer)+(y+area.origin[1])*pitch+left*2,0,(right-left+1)*2);
+        }
+    }
     if(pod_glide_offscreen_defer_submit_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480) ||
        pod_glide_offscreen_read_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480)) {
         fail("frame composition");return;

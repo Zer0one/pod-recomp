@@ -26,16 +26,26 @@ int pod_render_view_from_mmx(pod_render_view *view);
 int pod_render_mirror_from_mmx(void);
 /* The mirror opens from its centre; at first it has no visible area. */
 int pod_render_mirror_closed_from_mmx(void);
+/* The MMX mirror stops at the nearer of the two distances (499CA2). The Glide
+ * one goes as far as the main view: give it that limit for the pass. */
+void pod_render_mirror_distance(uint32_t distance);
 int pod_render_lighting_from_mmx(pod_render_lighting *lighting);
 /* The original Glide scene (49CAB4) draws in passes, each with its own packet
  * mode and blending. MMX draws the same objects without that state, so the
  * pass follows from the MMX routine that submits the object. Call it at the
  * object entry, before the caller's frame changes. */
 typedef enum {
-    POD_PASS_SCENE,POD_PASS_GLOSSY,POD_PASS_MOVING,POD_PASS_CAR,POD_PASS_GHOST,
+    POD_PASS_SCENE,POD_PASS_REFLECTION,POD_PASS_GLOSSY,POD_PASS_MOVING,POD_PASS_CAR,POD_PASS_GHOST,
     POD_PASS_SHADOW,POD_PASS_SMOKE,POD_PASS_COUNT
 } pod_render_pass;
 pod_render_pass pod_render_pass_from_mmx(uint32_t caller,uint32_t object);
+/* The cars of the race that have a reflection: every one but the time-attack
+ * ghost (4A2BA2). Returns 0 past the last; *index goes to the next one. */
+typedef struct {
+    uint32_t object; /* simple body model, at car+78h */
+    pod_render_pose pose;
+} pod_render_reflected_car;
+int pod_render_reflected_car_from_mmx(unsigned *index,pod_render_reflected_car *car);
 /* Two values the Glide game changes in the wheel effects. At the entry of
  * 45D56C: a depth-tested skid mark lies 3/8 of the wheel radius above the
  * contact point, which MMX uses as it is. At 45CDEC: how slowly smoke fades. */

@@ -18,8 +18,9 @@ int pod_original_scene_draw(pod_original_scene *,unsigned entry,uint32_t object,
 /* Glossy faces of the track sectors drawn since the last call: 49CB8A runs
  * them after the whole world and before the sky. */
 int pod_original_scene_has_glossy(const pod_original_scene *);
+int pod_original_scene_reflections(pod_original_scene *);
 int pod_original_scene_glossy(pod_original_scene *);
 /* Original sky and horizon, after the world. False if the circuit has none. */
 int pod_original_scene_has_sky(const pod_original_scene *);
-int pod_original_scene_sky(pod_original_scene *);
+int pod_original_scene_sky(pod_original_scene *,uint32_t camera);
 const char *pod_original_scene_error(const pod_original_scene *);

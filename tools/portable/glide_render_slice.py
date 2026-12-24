@@ -236,7 +236,8 @@ def main():
         roots = ([0x4267F0,0x4268F8,0x4274D4,0x499560,0x499718,0x457048,0x456F2C,
                   0x460C84,0x4A0E48,0x49FDF4,0x4A0410,0x464E4C,0x464BD0,
                   0x463F60,0x45E93C,0x48D014,0x48E32C,0x497E60,
-                  0x49845C,0x4CCD78,0x4A1354,0x4A14A8] if args.profile=='objects'
+                  0x49845C,0x4CCD78,0x4A1354,0x4A14A8,
+                  0x4A25AC] if args.profile=='objects'
                  else [0x486544,0x499560])
         destination = args.output or ROOT/'work/render-unification'/(
             'glide-object-block' if args.profile=='objects' else 'glide-slice')

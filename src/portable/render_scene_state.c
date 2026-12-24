@@ -31,6 +31,8 @@ int pod_render_mirror_closed_from_mmx(void) {
     return (int32_t)(MEM32(0x6613b0)-MEM32(0x6613ac))<=2*x ||
         (int32_t)(MEM32(0x6613b8)-MEM32(0x6613b4))<=2*y;
 }
+static uint32_t mirror_distance;
+void pod_render_mirror_distance(uint32_t distance){mirror_distance=distance;}
 int pod_render_view_from_mmx(pod_render_view *view) {
     if(!view)return -1;
     pod_render_view result;
@@ -54,6 +56,7 @@ int pod_render_view_from_mmx(pod_render_view *view) {
         result.bounds[1]-=2*(uint32_t)x;result.bounds[3]-=2*(uint32_t)y;
         result.origin[0]+=(uint32_t)x;result.origin[1]+=(uint32_t)y;
         result.viewport_border=0;
+        if(mirror_distance)result.distance_parameters[1]=mirror_distance;
     }
     if(!result.width || !result.height || !result.scale || !result.projection_parameter ||
        !result.distance_parameters[0] || !result.distance_parameters[1])return -1;
@@ -67,6 +70,18 @@ static int ghost_car(uint32_t car) {
     for(uint32_t i=0;i<count && i<64;i++) {
         uint32_t entry=0x6745f8+i*0xb0;
         if(MEM32(entry+4)==car)return (MEM8(entry+0x38)&8)!=0;
+    }
+    return 0;
+}
+int pod_render_reflected_car_from_mmx(unsigned *index,pod_render_reflected_car *car) {
+    uint32_t count=MEM32(0x673344)+MEM32(0x673348)+MEM32(0x67334c);
+    while(*index<count && *index<32) {
+        uint32_t entry=0x6745f8+(*index)++*0xb0,source=MEM32(entry+4);
+        if(!source || (MEM8(entry+0x38)&8) || !MEM32(source+0x78))continue;
+        car->object=MEM32(source+0x78);car->pose.draw_type=MEM8(car->object+6);
+        for(unsigned i=0;i<9;i++)car->pose.matrix[i]=(int32_t)MEM32(source+0x48+i*4);
+        for(unsigned i=0;i<3;i++)car->pose.position[i]=(int32_t)MEM32(source+0x6c+i*4);
+        return 1;
     }
     return 0;
 }

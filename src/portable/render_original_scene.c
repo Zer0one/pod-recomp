@@ -123,27 +123,32 @@ static int bind_view(pod_original_scene *s) {
 int pod_original_scene_has_sky(const pod_original_scene *s) {
     return s && pod_glide_original_has_sky(s->renderer);
 }
-int pod_original_scene_sky(pod_original_scene *s) {
+int pod_original_scene_sky(pod_original_scene *s,uint32_t camera) {
     pod_render_lighting lighting;
     if(!s || bind_view(s))return -1;
     if(pod_render_lighting_from_mmx(&lighting) || pod_glide_original_lighting(s->renderer,&lighting))
         return fail(s,"lighting state binding failed",NULL);
-    memcpy(s->camera,hle_ptr(0x66191c),48);
+    memcpy(s->camera,hle_ptr(camera),48);
     if(pod_glide_original_sky(s->renderer,hle_va(s->camera)))
         return fail(s,"original sky failed",NULL);
     return 0;
 }
-static int draw(pod_original_scene *s,unsigned entry,uint32_t object,
-    uint32_t camera,uint32_t lights,int glossy) {
-    if(!s || entry>=3 || !object || !camera)return -1;
-    uint32_t target=0;scene_model *matched=NULL;
+static uint32_t find_target(pod_original_scene *s,uint32_t object,scene_model **matched) {
+    *matched=NULL;
     for(scene_model *m=s->models;m;m=m->next) {
         if(m->source==object || (m->vertices==MEM32(object+12) &&
             m->triangles==MEM32(object+20) && m->quads==MEM32(object+24))) {
-            target=m->target;matched=m;break;
+            *matched=m;if(m->target)return m->target;
+            break;
         }
     }
-    if(!target)target=pod_glide_original_runtime_model(s->renderer,object);
+    return pod_glide_original_runtime_model(s->renderer,object);
+}
+static int draw(pod_original_scene *s,unsigned entry,uint32_t object,
+    uint32_t camera,uint32_t lights,int glossy) {
+    if(!s || entry>=3 || !object || !camera)return -1;
+    scene_model *matched;
+    uint32_t target=find_target(s,object,&matched);
     if(!target) {
         snprintf(s->error,sizeof s->error,"unbound model object=%x type=%u resource=%.140s/%.140s ordinal=%u",
             object,MEM8(object+6),matched?matched->file:"runtime",matched?matched->name:"unknown",
@@ -181,7 +186,7 @@ static int draw(pod_original_scene *s,unsigned entry,uint32_t object,
     if(glossy?pod_glide_original_draw_glossy(s->renderer,faces,hle_va(s->camera),lighting_context):
        pod_glide_original_object(s->renderer,entry,target,hle_va(s->camera),lighting_context))
         return fail(s,"original draw failed",NULL);
-    if(faces && !glossy && !pod_render_mirror_from_mmx()) {
+    if(faces && !glossy) {
         if(s->glossy_count==sizeof s->glossy/sizeof *s->glossy)
             return fail(s,"too many glossy sectors",NULL);
         s->glossy[s->glossy_count].object=object;
@@ -195,6 +200,40 @@ int pod_original_scene_draw(pod_original_scene *s,unsigned entry,uint32_t object
     return draw(s,entry,object,camera,lights,0);
 }
 int pod_original_scene_has_glossy(const pod_original_scene *s){return s && s->glossy_count;}
+static uint32_t glossy_sector(pod_original_scene *s,uint32_t object) {
+    scene_model *matched;
+    return pod_glide_original_glossy(s->renderer,find_target(s,object,&matched));
+}
+int pod_original_scene_reflections(pod_original_scene *s) {
+    pod_render_lighting lighting;
+    if(!s || bind_view(s))return -1;
+    if(pod_glide_original_lights_from_mmx(s->renderer,0x5399ac) ||
+       pod_render_lighting_from_mmx(&lighting) || pod_glide_original_lighting(s->renderer,&lighting))
+        return fail(s,"lighting state binding failed",NULL);
+    pod_glide_original_reflections_begin(s->renderer);
+    pod_render_reflected_car car;unsigned next=0;
+    while(pod_render_reflected_car_from_mmx(&next,&car)) {
+        scene_model *matched;uint32_t body=find_target(s,car.object,&matched);
+        if(!body)return fail(s,"unbound reflected car",matched?matched->name:NULL);
+        for(unsigned i=0;i<s->glossy_count;i++) {
+            uint32_t sector,context,node=MEM32(s->glossy[i].object+0x34);int32_t center[3];
+            if(!node)continue;
+            memcpy(center,hle_ptr(node+0x10),sizeof center);
+            memcpy(s->camera,hle_ptr(s->glossy[i].camera),48);
+            /* 4A2A8B..4A2B02: only cars near the camera have a reflection. */
+            int64_t distance=0;
+            for(unsigned j=0;j<3;j++)
+                distance+=llabs((int64_t)car.pose.position[j]-((const int32_t *)s->camera)[j]);
+            if(distance>=0x460000)break;
+            if(!(sector=glossy_sector(s,s->glossy[i].object)) ||
+               pod_glide_original_light_context_from_mmx(s->renderer,s->glossy[i].lights,&context) ||
+               pod_glide_original_reflection(s->renderer,sector,center,body,&car.pose,
+                   1u<<(next-1),hle_va(s->camera),context))
+                return fail(s,"car reflection failed",NULL);
+        }
+    }
+    return 0;
+}
 int pod_original_scene_glossy(pod_original_scene *s) {
     if(!s)return -1;
     unsigned count=s->glossy_count;s->glossy_count=0;

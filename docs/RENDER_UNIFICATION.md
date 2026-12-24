@@ -200,7 +200,8 @@ the MMX routine that submits the object, and `pod_glide_original_pass` binds the
 | Pass | Mode | Blend (source, destination) | Depth writes |
 |---|---|---|---|
 | Track sectors | 4 | one, zero | yes |
-| Glossy track faces | 8 | source alpha, 1 - source alpha | no |
+| Cars reflected in glossy faces | 7 | one, zero | yes |
+| Glossy track faces | 8 | source alpha, 1 - source alpha | yes |
 | Moving objects of a sector | 0xA | one, zero | yes |
 | Cars | 0 | one, zero | yes |
 | Time-attack ghost car | 6 | source alpha, 1 - source alpha | yes |
@@ -213,8 +214,9 @@ entry of 004568EC. Two values also differ between the games and follow the selec
 renderer: skid marks lie 3/8 of the wheel radius above the road with Glide, and smoke
 fades more slowly (`render_scene_state.c`).
 
-After the track (entry of 004568EC) the pipeline draws the glossy faces, then the sky,
-then the skid marks, in the order of 0049CB8A.
+After the track (entry of 004568EC) the pipeline draws the reflected cars, the glossy
+faces, the sky, then the skid marks. The Glide scene draws the reflections before the
+track; with the depth buffer the picture is the same.
 
 - **Sky and horizon** (0048D014). Prepared per race by 0048E32C from the bounds of the
   track sectors in the BL4 file. The square-root, cosine and reciprocal tables that the
@@ -223,12 +225,20 @@ then the skid marks, in the order of 0049CB8A.
 - **Glossy faces** (004A1354): track faces with a group number, left out by the ordinary
   pass. 004A14A8 prepares them after the circuit is loaded. Only Plant 21 (16 triangles)
   and Sewer (4 triangles, 38 quads) have any.
+- **Reflected cars** (004A25AC): the simple body model of each car (car+78h), mirrored
+  under every glossy face near it. As in 004A2A48, only cars less than 70 units from the
+  camera (sum of the three axes) have one, and the time-attack ghost never does.
+- **Rear-view mirror**: Glide draws it with the same 0049CAB4, so it gets the reflections,
+  glossy faces and sky too, before its cars. The MMX pass also shortens the far limit
+  (00499CA2); with 3Dfx the mirror keeps the limit of the main view, otherwise the distant
+  track is missing in front of the sky.
 - **New race**: a circuit's Glide resources are released and loaded again. List heads that
   outlive a circuit (006A30D8) go back to their value from before it was loaded.
 
-Not reproduced yet: the cars reflected in glossy floors (004A25AC, 004A2A48, drawn before
-the faces), mode 7 before the sky, the second track traversal in mode 0xB, and sky and
-glossy faces in the rear-view mirror. The ghost car has not been checked in a race.
+Not reproduced yet: the light passes (0049E9FC and the second track traversal in mode 0xB),
+and in the mirror the black frame, skid marks and smoke. The mirror keeps the size, position
+and field of view of the MMX game. Reflections have been seen only in Sewer. The ghost car
+has not been checked in a race.
 
 Evidence paths are relative to ignored `work/render-unification/`.
 The current live target is **640×480 RGB565**. A two-player split-screen race

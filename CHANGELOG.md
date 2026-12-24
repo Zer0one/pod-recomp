@@ -24,7 +24,9 @@ versions follow [SemVer](https://semver.org/).
 - macOS, 3Dfx drawing: a second race in the same session kept the textures of the first
   circuit, or never finished loading.
 - macOS, 3Dfx drawing: the glossy floors of Sewer and Plant 21 were not drawn, leaving
-  black holes. The cars reflected in them are still missing.
+  black holes. They now also reflect the cars.
+- macOS, 3Dfx drawing: the rear-view mirror had no sky or glossy floors, and distant track
+  was missing from it.
 - macOS, 3Dfx drawing: closing the program while a circuit loads no longer aborts it.
 - Seven menu callbacks named only by a table in the data were missing from the lift, so
   Options kept its placeholder texts and the control and car settings menus did not

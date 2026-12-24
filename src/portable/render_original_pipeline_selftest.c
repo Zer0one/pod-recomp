@@ -31,7 +31,7 @@ static void mirror(pod_object_fixture *f,uint16_t *frame,uint32_t border) {
     recomp_func_t quads=recomp_lookup(0x457660),triangles=recomp_lookup(0x458280);
     CHECK(quads && triangles);uint32_t stack=g_esp;
     void *lights=hle_alloc(64);CHECK(lights);memset(lights,0,64);
-    pod_render_pipeline_mirror_sector(hle_va(lights));
+    pod_render_pipeline_mirror_sector(hle_va(lights),f->camera,MEM32(0x674d2c));
     g_eax=f->object;g_ebx=f->camera;PUSH32(g_esp,RECOMP_RETADDR);quads();
     g_eax=f->object;g_ebx=f->camera;PUSH32(g_esp,RECOMP_RETADDR);triangles();
     CHECK(g_esp==stack);pod_render_pipeline_fence(0x498328,0);hle_free(lights);

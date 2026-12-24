@@ -19,7 +19,9 @@ int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,ui
 /* The rear-view mirror pass draws each track sector with the body of 42663C
  * repeated inline (427448). Sector: its lighting context. Mesh: its quad and
  * triangle halves; the first draws the whole object, the second is consumed. */
-void pod_render_pipeline_mirror_sector(uint32_t lights);
+void pod_render_pipeline_mirror_sector(uint32_t lights,uint32_t camera,uint32_t distance);
+/* The track in the mirror is complete: its cars come next, or its submission. */
+void pod_render_pipeline_mirror_world_drawn(void);
 int pod_render_pipeline_mirror_mesh(uint32_t function,uint32_t object,uint32_t camera);
 /* MMX draws the skid marks (45D6D0) before the world, for its sorted queue;
  * the original Glide scene draws them over the finished world. The first call

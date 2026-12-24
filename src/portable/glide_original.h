@@ -31,6 +31,15 @@ int pod_glide_original_sky(pod_glide_original *renderer,uint32_t camera);
 /* A track mesh may have glossy faces that only their own pass draws: the handle of
  * their record, or zero. Pose, view and lighting are bound as for the mesh. */
 uint32_t pod_glide_original_glossy(const pod_glide_original *renderer,uint32_t object);
+/* The reflection of a car in the glossy faces of one sector, drawn before
+ * them. A group of faces that several sectors share reflects a car once per
+ * frame: start each frame with reflections_begin and give each car a bit.
+ * center is the middle of the sector mesh, for its visibility test. */
+void pod_glide_original_reflections_begin(pod_glide_original *renderer);
+int pod_glide_original_reflection(pod_glide_original *renderer,uint32_t sector,
+    const int32_t center[3],
+    uint32_t object,const pod_render_pose *pose,uint32_t car_bit,
+    uint32_t camera,uint32_t light_context);
 int pod_glide_original_draw_glossy(pod_glide_original *renderer,uint32_t record,
     uint32_t camera,uint32_t light_context);
 int pod_glide_original_lighting(pod_glide_original *renderer,const pod_render_lighting *lighting);

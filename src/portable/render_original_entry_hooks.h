@@ -37,7 +37,12 @@
     if(((va)==0x483ba8u || (va)==0x4842d8u) && pod_render_pipeline_background()) { \
         RECOMP_REGS_OUT();g_esp+=4;return; \
     } \
-    if((va)==0x427448u)pod_render_pipeline_mirror_sector(g_eax); \
+    /* The camera is at the bottom of the frame of 499C0C, which keeps the far
+     * limit of the main view at +3Ch. */ \
+    if((va)==0x427448u)pod_render_pipeline_mirror_sector(g_eax,g_edx,MEM32(g_edx+0x3c)); \
+    if((va)==0x4267e4u || (va)==0x49847cu) { \
+        RECOMP_REGS_OUT();pod_render_pipeline_mirror_world_drawn();RECOMP_REGS_IN(); \
+    } \
     if((va)==0x457660u || (va)==0x458280u) { \
         RECOMP_REGS_OUT(); \
         if(pod_render_pipeline_mirror_mesh(va,g_eax,g_ebx)){g_esp+=4;return;} \
