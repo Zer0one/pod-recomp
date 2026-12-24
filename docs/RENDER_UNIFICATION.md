@@ -200,6 +200,7 @@ the MMX routine that submits the object, and `pod_glide_original_pass` binds the
 | Pass | Mode | Blend (source, destination) | Depth writes |
 |---|---|---|---|
 | Track sectors | 4 | one, zero | yes |
+| Glossy track faces | 8 | source alpha, 1 - source alpha | no |
 | Moving objects of a sector | 0xA | one, zero | yes |
 | Cars | 0 | one, zero | yes |
 | Time-attack ghost car | 6 | source alpha, 1 - source alpha | yes |
@@ -212,10 +213,22 @@ entry of 004568EC. Two values also differ between the games and follow the selec
 renderer: skid marks lie 3/8 of the wheel radius above the road with Glide, and smoke
 fades more slowly (`render_scene_state.c`).
 
-Not reproduced yet: the Glide sky (0048D014, from the BL4 file; the common 2D background
-shows the Software one, and its colours differ on some circuits), mode 7 before the sky,
-mode 8 and the second track traversal in mode 0xB. The ghost car has not been checked in
-a race.
+After the track (entry of 004568EC) the pipeline draws the glossy faces, then the sky,
+then the skid marks, in the order of 0049CB8A.
+
+- **Sky and horizon** (0048D014). Prepared per race by 0048E32C from the bounds of the
+  track sectors in the BL4 file. The square-root, cosine and reciprocal tables that the
+  Glide program fills at start-up (004CCD78) are needed here and by the environment
+  mapping. The black band between horizon and sky is also in the original 3Dfx game.
+- **Glossy faces** (004A1354): track faces with a group number, left out by the ordinary
+  pass. 004A14A8 prepares them after the circuit is loaded. Only Plant 21 (16 triangles)
+  and Sewer (4 triangles, 38 quads) have any.
+- **New race**: a circuit's Glide resources are released and loaded again. List heads that
+  outlive a circuit (006A30D8) go back to their value from before it was loaded.
+
+Not reproduced yet: the cars reflected in glossy floors (004A25AC, 004A2A48, drawn before
+the faces), mode 7 before the sky, the second track traversal in mode 0xB, and sky and
+glossy faces in the rear-view mirror. The ghost car has not been checked in a race.
 
 Evidence paths are relative to ignored `work/render-unification/`.
 The current live target is **640×480 RGB565**. A two-player split-screen race

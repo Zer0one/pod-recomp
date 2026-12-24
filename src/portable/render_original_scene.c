@@ -17,7 +17,9 @@ struct pod_original_scene {
     pod_glide_original *renderer;pod_scene_asset_open open;void *opaque;
     scene_model *models;scene_file *files;
     void *camera,*light_values;unsigned light_value_capacity;
-    int chrome;char error[384];
+    scene_model *car_models;scene_file *car_files; /* before the circuit */
+    struct {uint32_t object,camera,lights;} glossy[256];unsigned glossy_count;
+    int chrome,world;char error[384];
 };
 static int fail(pod_original_scene *s,const char *what,const char *name) {
     snprintf(s->error,sizeof s->error,"%s: %.255s",what,name?name:"");return -1;
@@ -34,10 +36,24 @@ pod_original_scene *pod_original_scene_open(pod_glide_original *r,pod_scene_asse
     s->renderer=r;s->open=open;s->opaque=opaque;s->camera=hle_alloc(48);
     if(!s->camera){free(s);return NULL;}return s;
 }
+static void release(pod_original_scene *s,scene_model *models,scene_file *files) {
+    while(s->models!=models){scene_model *m=s->models;s->models=m->next;free(m);}
+    while(s->files!=files){scene_file *f=s->files;s->files=f->next;free(f);}
+    s->world=0;s->glossy_count=0;
+}
+void pod_original_scene_new_race(pod_original_scene *s) {
+    if(!s || !s->world)return;
+    release(s,s->car_models,s->car_files);pod_glide_original_world_clear(s->renderer);
+}
+int pod_original_scene_new_cars(pod_original_scene *s) {
+    if(!s)return -1;
+    release(s,NULL,NULL);s->chrome=0;pod_glide_original_resources_clear(s->renderer);
+    if(pod_glide_original_resources_begin(s->renderer))return fail(s,"new cars",NULL);
+    return 0;
+}
 void pod_original_scene_close(pod_original_scene *s) {
     if(!s)return;
-    while(s->models){scene_model *m=s->models;s->models=m->next;free(m);}
-    while(s->files){scene_file *f=s->files;s->files=f->next;free(f);}
+    release(s,NULL,NULL);
     hle_free(s->camera);if(s->light_values)hle_free(s->light_values);free(s);
 }
 const char *pod_original_scene_error(const pod_original_scene *s){return s?s->error:"no scene";}
@@ -62,6 +78,9 @@ static int load(pod_original_scene *s,const char *file,scene_file **loaded) {
     pod_glide_original_stream input={pod_resource_stream_read,asset,pod_resource_stream_key(asset),
         !strcmp(extension,".bl3")};
     unsigned begin=pod_glide_original_model_mark(s->renderer);
+    if(input.face_attributes && !s->world) {
+        s->car_models=s->models;s->car_files=s->files;s->world=1;
+    }
     int rc=input.face_attributes?pod_glide_original_world_file(s->renderer,&input):
         pod_glide_original_car_file(s->renderer,&input);
     pod_resource_stream_close(asset);
@@ -95,8 +114,27 @@ int pod_original_scene_model(pod_original_scene *s,uint32_t object,uint32_t name
     m->vertices=MEM32(object+12);m->triangles=MEM32(object+20);m->quads=MEM32(object+24);
     m->next=s->models;s->models=m;return 0;
 }
-int pod_original_scene_draw(pod_original_scene *s,unsigned entry,uint32_t object,
-    uint32_t camera,uint32_t lights) {
+static int bind_view(pod_original_scene *s) {
+    if(!pod_glide_original_view_from_mmx(s->renderer))return 0;
+    snprintf(s->error,sizeof s->error,"view binding failed: %ux%u scale=%u projection=%u distances=%u/%u",
+        MEM32(0x583374),MEM32(0x583378),MEM32(0x583340),MEM32(0x583358),
+        MEM32(0x674d24),MEM32(0x674d2c));return -1;
+}
+int pod_original_scene_has_sky(const pod_original_scene *s) {
+    return s && pod_glide_original_has_sky(s->renderer);
+}
+int pod_original_scene_sky(pod_original_scene *s) {
+    pod_render_lighting lighting;
+    if(!s || bind_view(s))return -1;
+    if(pod_render_lighting_from_mmx(&lighting) || pod_glide_original_lighting(s->renderer,&lighting))
+        return fail(s,"lighting state binding failed",NULL);
+    memcpy(s->camera,hle_ptr(0x66191c),48);
+    if(pod_glide_original_sky(s->renderer,hle_va(s->camera)))
+        return fail(s,"original sky failed",NULL);
+    return 0;
+}
+static int draw(pod_original_scene *s,unsigned entry,uint32_t object,
+    uint32_t camera,uint32_t lights,int glossy) {
     if(!s || entry>=3 || !object || !camera)return -1;
     uint32_t target=0;scene_model *matched=NULL;
     for(scene_model *m=s->models;m;m=m->next) {
@@ -114,11 +152,7 @@ int pod_original_scene_draw(pod_original_scene *s,unsigned entry,uint32_t object
     pod_render_pose pose;
     if(pod_render_pose_from_mmx(object,&pose) ||
        pod_glide_original_pose(s->renderer,target,&pose))return fail(s,"pose binding failed",NULL);
-    if(pod_glide_original_view_from_mmx(s->renderer)) {
-        snprintf(s->error,sizeof s->error,"view binding failed: %ux%u scale=%u projection=%u distances=%u/%u",
-            MEM32(0x583374),MEM32(0x583378),MEM32(0x583340),MEM32(0x583358),
-            MEM32(0x674d24),MEM32(0x674d2c));return -1;
-    }
+    if(bind_view(s))return -1;
     if(pod_glide_original_lights_from_mmx(s->renderer,0x5399ac))
         return fail(s,"light binding failed",NULL);
     pod_render_lighting lighting;
@@ -143,7 +177,28 @@ int pod_original_scene_draw(pod_original_scene *s,unsigned entry,uint32_t object
         }
         if(count) {memcpy(s->light_values,hle_ptr(lights),count*4);lighting_context=hle_va(s->light_values);}
     }
-    if(pod_glide_original_object(s->renderer,entry,target,hle_va(s->camera),lighting_context))
+    uint32_t faces=entry==0?pod_glide_original_glossy(s->renderer,target):0;
+    if(glossy?pod_glide_original_draw_glossy(s->renderer,faces,hle_va(s->camera),lighting_context):
+       pod_glide_original_object(s->renderer,entry,target,hle_va(s->camera),lighting_context))
         return fail(s,"original draw failed",NULL);
+    if(faces && !glossy && !pod_render_mirror_from_mmx()) {
+        if(s->glossy_count==sizeof s->glossy/sizeof *s->glossy)
+            return fail(s,"too many glossy sectors",NULL);
+        s->glossy[s->glossy_count].object=object;
+        s->glossy[s->glossy_count].camera=camera;
+        s->glossy[s->glossy_count++].lights=lights;
+    }
+    return 0;
+}
+int pod_original_scene_draw(pod_original_scene *s,unsigned entry,uint32_t object,
+    uint32_t camera,uint32_t lights) {
+    return draw(s,entry,object,camera,lights,0);
+}
+int pod_original_scene_has_glossy(const pod_original_scene *s){return s && s->glossy_count;}
+int pod_original_scene_glossy(pod_original_scene *s) {
+    if(!s)return -1;
+    unsigned count=s->glossy_count;s->glossy_count=0;
+    for(unsigned i=0;i<count;i++)
+        if(draw(s,0,s->glossy[i].object,s->glossy[i].camera,s->glossy[i].lights,1))return -1;
     return 0;
 }

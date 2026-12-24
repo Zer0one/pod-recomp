@@ -32,7 +32,7 @@ int pod_render_lighting_from_mmx(pod_render_lighting *lighting);
  * pass follows from the MMX routine that submits the object. Call it at the
  * object entry, before the caller's frame changes. */
 typedef enum {
-    POD_PASS_SCENE,POD_PASS_MOVING,POD_PASS_CAR,POD_PASS_GHOST,
+    POD_PASS_SCENE,POD_PASS_GLOSSY,POD_PASS_MOVING,POD_PASS_CAR,POD_PASS_GHOST,
     POD_PASS_SHADOW,POD_PASS_SMOKE,POD_PASS_COUNT
 } pod_render_pass;
 pod_render_pass pod_render_pass_from_mmx(uint32_t caller,uint32_t object);

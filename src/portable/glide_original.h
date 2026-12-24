@@ -24,6 +24,15 @@ int pod_glide_original_context_begin(pod_glide_original *renderer);
 int pod_glide_original_frame_begin(pod_glide_original *renderer);
 /* Packet mode, blending and depth writes of one pass of the original scene. */
 int pod_glide_original_pass(pod_glide_original *renderer,pod_render_pass pass);
+/* Sky and horizon of the loaded circuit, over the finished world. CAMERA is a
+ * private guest copy. Does nothing for a circuit without them. */
+int pod_glide_original_has_sky(const pod_glide_original *renderer);
+int pod_glide_original_sky(pod_glide_original *renderer,uint32_t camera);
+/* A track mesh may have glossy faces that only their own pass draws: the handle of
+ * their record, or zero. Pose, view and lighting are bound as for the mesh. */
+uint32_t pod_glide_original_glossy(const pod_glide_original *renderer,uint32_t object);
+int pod_glide_original_draw_glossy(pod_glide_original *renderer,uint32_t record,
+    uint32_t camera,uint32_t light_context);
 int pod_glide_original_lighting(pod_glide_original *renderer,const pod_render_lighting *lighting);
 /* Synchronous, read-only resource stream. The shared asset service owns the
  * stream and its position; the original Glide loader owns geometry decoding.
@@ -69,9 +78,12 @@ int pod_glide_original_car_file(pod_glide_original *renderer,
     const pod_glide_original_stream *stream);
 int pod_glide_original_chrome_file(pod_glide_original *renderer,
     const pod_glide_original_stream *stream);
-/* Base BL4 model group, from decoded file offset zero. Script state and
- * collision/node bookkeeping stay with the common MMX game. Other level
- * sections (sky, effects, etc.) are separate integration work. */
+/* True while a renderer call is on some guest thread's stack. */
+int pod_glide_original_busy(const pod_glide_original *renderer);
+/* Releases the circuit and whatever was loaded after it; the cars stay. */
+void pod_glide_original_world_clear(pod_glide_original *renderer);
+/* BL4 models, compound graphics, horizon and sky, from decoded file offset
+ * zero. Script state and collision/node bookkeeping stay with the MMX game. */
 int pod_glide_original_world_file(pod_glide_original *renderer,
     const pod_glide_original_stream *stream);
 /* Untextured runtime meshes produced once by the common game (original

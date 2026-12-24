@@ -32,6 +32,11 @@
     if((va)==0x4568ecu) { \
         RECOMP_REGS_OUT();pod_render_pipeline_world_drawn();RECOMP_REGS_IN(); \
     } \
+    if((va)==0x4a7710u)pod_render_pipeline_new_cars(); \
+    if((va)==0x496da8u)pod_render_pipeline_new_race(); \
+    if(((va)==0x483ba8u || (va)==0x4842d8u) && pod_render_pipeline_background()) { \
+        RECOMP_REGS_OUT();g_esp+=4;return; \
+    } \
     if((va)==0x427448u)pod_render_pipeline_mirror_sector(g_eax); \
     if((va)==0x457660u || (va)==0x458280u) { \
         RECOMP_REGS_OUT(); \

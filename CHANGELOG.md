@@ -19,6 +19,13 @@ versions follow [SemVer](https://semver.org/).
 - Software drawing: tyre smoke was solid white stripes. The game writes the opacity step
   into its own code as a 16-bit value, and the lift kept the placeholder. Run
   `run_lift.py` again to pick it up.
+- macOS, 3Dfx drawing: the sky and the horizon are those of the original 3Dfx game; they
+  were missing or taken from the Software one.
+- macOS, 3Dfx drawing: a second race in the same session kept the textures of the first
+  circuit, or never finished loading.
+- macOS, 3Dfx drawing: the glossy floors of Sewer and Plant 21 were not drawn, leaving
+  black holes. The cars reflected in them are still missing.
+- macOS, 3Dfx drawing: closing the program while a circuit loads no longer aborts it.
 - Seven menu callbacks named only by a table in the data were missing from the lift, so
   Options kept its placeholder texts and the control and car settings menus did not
   respond. `tools/catalog.py` now seeds every code address held in relocated data. Run

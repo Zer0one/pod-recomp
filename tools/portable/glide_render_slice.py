@@ -23,7 +23,8 @@ LOCAL_TABLES = {'sub_004882B4': (0x488288, 11),
                 'sub_004AEE84': (0x4AEE74, 4),
                 'sub_004A0DEC': (0x4A0DD4, 6),
                 'sub_004A0410': (0x4A03E4, 11),
-                'sub_004A0C94': (0x4A0C74, 8)}
+                'sub_004A0C94': (0x4A0C74, 8),
+                'sub_0048D014': (0x48D004, 4)}
 
 
 def defined_x86_memory(body):
@@ -84,7 +85,7 @@ def extract(roots, destination, profile='primitives'):
         if name not in functions:
             raise ValueError('missing lifted function '+name)
         selected.add(name)
-        if len(selected)>128:
+        if len(selected)>160:
             raise ValueError('closure exceeds a renderer-sized slice; review boundary')
         if name in boundaries:
             continue
@@ -156,7 +157,7 @@ def extract(roots, destination, profile='primitives'):
     pointer_masks = {'_grDrawTriangle@12': 7, '_grTexSource@16': 8,
                      '_grAlphaBlendFunction@16': 0, '_grTexCombine@28': 0,
                      '_grConstantColorValue@4': 0, '_guColorCombineFunction@4': 0,
-                     '_grChromakeyMode@4': 0, '_grColorCombine@20': 0,
+                     '_grChromakeyMode@4': 0, '_grChromakeyValue@4': 0, '_grColorCombine@20': 0,
                      '_grTexDownloadMipMap@16': 8, '_grTexCalcMemRequired@16': 0,
                      '_grTexFilterMode@12': 0, '_grTexMinAddress@4': 0,
                      '_grTexDownloadTable@12': 4, '_grTexClampMode@12': 0,
@@ -234,7 +235,8 @@ def main():
     try:
         roots = ([0x4267F0,0x4268F8,0x4274D4,0x499560,0x499718,0x457048,0x456F2C,
                   0x460C84,0x4A0E48,0x49FDF4,0x4A0410,0x464E4C,0x464BD0,
-                  0x463F60,0x45E93C] if args.profile=='objects'
+                  0x463F60,0x45E93C,0x48D014,0x48E32C,0x497E60,
+                  0x49845C,0x4CCD78,0x4A1354,0x4A14A8] if args.profile=='objects'
                  else [0x486544,0x499560])
         destination = args.output or ROOT/'work/render-unification'/(
             'glide-object-block' if args.profile=='objects' else 'glide-slice')

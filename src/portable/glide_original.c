@@ -38,6 +38,10 @@ struct pod_glide_original {
     int lights_ready;
     pod_glide_original_reader read;void *reader_opaque;uint32_t reader;
     int resources_ready,resources_failed;
+    uint32_t sectors,sector_count; /* 58h-byte track records, as at 5BFF78 */
+    int sky; /* 0 before a circuit is loaded */
+    /* What precedes the circuit: the cars, kept from one race to the next. */
+    struct {int set;pod_glide_allocation *allocations;pod_glide_model *models;uint32_t counts[3],placements;} before_world;
 #endif
 };
 static pod_glide_original *active;
@@ -61,6 +65,17 @@ void pod3dfx_sub_00464E4C(void);
 void pod3dfx_sub_00464BD0(void);
 void pod3dfx_sub_0045E93C(void);
 void pod3dfx_sub_00463F60(void);
+void pod3dfx_sub_004A0EA8(void);
+void pod3dfx_sub_004A0C94(void);
+void pod3dfx_sub_004A0370(void);
+void pod3dfx_sub_0048E32C(void);
+void pod3dfx_sub_004CCD78(void);
+void pod3dfx_sub_004A1354(void);
+void pod3dfx_sub_004A14A8(void);
+void pod3dfx_sub_00497E60(void);
+void pod3dfx_sub_0048D014(void);
+void pod3dfx_sub_0049845C(void);
+enum { POD_GLIDE_SKY_LOADED=1,POD_GLIDE_SKY_READY };
 #endif
 _Static_assert(sizeof(pod_glide_original_vertex)==44,"original Glide packet ABI");
 static uint32_t relocated(pod_glide_original *r,uint32_t va) {
@@ -189,10 +204,8 @@ static void release_allocations(pod_glide_original *r,pod_glide_allocation *stop
         r->allocations=allocation->next;hle_free(allocation->memory);free(allocation);
     }
 }
-void pod_glide_original_resources_clear(pod_glide_original *r) {
-    if(!r || active)return;
-    release_allocations(r,NULL);
-    release_models(r,NULL);
+/* Renderer state that refers to resources about to be released. */
+static void forget_scene(pod_glide_original *r) {
     r->light_nodes=r->light_transforms=r->light_capacity=0;r->lights_ready=0;
     r->light_context=r->light_context_capacity=0;
     put(r,0x53d9ac,0);put(r,0x53d9b0,0);
@@ -200,11 +213,44 @@ void pod_glide_original_resources_clear(pod_glide_original *r) {
         pod_glide_runtime_model *model=r->runtime_models;
         r->runtime_models=model->next;free(model);
     }
-    memset(r->data+0x6ae5c0-POD_GLIDE_IMAGE_BASE,0,8);
     /* A new scene may reuse numeric IDs with different resources. Force the
      * original material/texture selectors to rebind their service state. */
     put(r,0x4ef460,UINT32_MAX);put(r,0x5ede3c,UINT32_MAX);
+    put(r,0x6885e0,0);r->sky=0;
+    r->sectors=r->sector_count=0;put(r,0x5bff74,0);put(r,0x5bff78,0);
+}
+void pod_glide_original_resources_clear(pod_glide_original *r) {
+    if(!r || active)return;
+    release_allocations(r,NULL);
+    release_models(r,NULL);
+    forget_scene(r);r->before_world.set=0;
+    put(r,0x6a30d8,0);
+    memset(r->data+0x6ae5c0-POD_GLIDE_IMAGE_BASE,0,8);
     r->resources_ready=0;r->resources_failed=0;
+}
+/* 49B81C keeps the three counts of the texture table (pages and palettes at
+ * +4, names at 6AE5C4) once the cars are loaded; 49B7F8 restores them. The
+ * list of shared model placements (6A30D8) grows at its head: cut it too. */
+void pod_glide_original_world_clear(pod_glide_original *r) {
+    if(!r || active || !r->before_world.set)return;
+    forget_scene(r);
+    release_allocations(r,r->before_world.allocations);
+    release_models(r,r->before_world.models);
+    uint32_t table;memcpy(&table,r->data+0x6ae5c0-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(hle_ptr(table+4),r->before_world.counts,8);
+    put(r,0x6ae5c4,r->before_world.counts[2]);
+    put(r,0x6a30d8,r->before_world.placements);
+    if(r->before_world.placements)MEM32(r->before_world.placements+0x38)=0;
+    r->before_world.set=0;
+}
+static void world_mark(pod_glide_original *r) {
+    if(r->before_world.set)return;
+    uint32_t table;memcpy(&table,r->data+0x6ae5c0-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(r->before_world.counts,hle_ptr(table+4),8);
+    memcpy(r->before_world.counts+2,r->data+0x6ae5c4-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(&r->before_world.placements,r->data+0x6a30d8-POD_GLIDE_IMAGE_BASE,4);
+    r->before_world.allocations=r->allocations;r->before_world.models=r->models;
+    r->before_world.set=1;
 }
 #endif
 float pod_glide_original_load_f32(uint32_t va) {
@@ -338,6 +384,7 @@ fail:
     if(error && cap)snprintf(error,cap,"%s",why);
     if(file)fclose(file);free(bytes);pod_glide_original_close(r);return NULL;
 }
+int pod_glide_original_busy(const pod_glide_original *r){return r && active==r;}
 void pod_glide_original_close(pod_glide_original *r) {
     if(!r)return;
     if(active==r)hle_fatal("closing active original Glide renderer");
@@ -422,7 +469,12 @@ int pod_glide_original_resources_begin(pod_glide_original *r) {
      * its special object pass. Zero is not the initialized scene mode: it
      * selects the generic packed-color path in 4882B4. */
     r->data[0x6dae88-POD_GLIDE_IMAGE_BASE]=4;
-    if(invoke(r,pod3dfx_sub_004A0E48,0,0,0,0,0,0) ||
+    /* Texture-page counters of a new scene, as in the image and at 49FDB4. */
+    r->data[0x4ef464-POD_GLIDE_IMAGE_BASE]=1;r->data[0x4ef465-POD_GLIDE_IMAGE_BASE]=1;
+    r->data[0x4ef466-POD_GLIDE_IMAGE_BASE]=5;r->data[0x6af5ec-POD_GLIDE_IMAGE_BASE]=0;
+    /* 49C131: square root, cosine, reciprocal and square lookup tables. */
+    if(invoke(r,pod3dfx_sub_004CCD78,0,0,0,0,0,0) ||
+       invoke(r,pod3dfx_sub_004A0E48,0,0,0,0,0,0) ||
        invoke(r,pod3dfx_sub_0049FDF4,0,0,0,0,0,0)) {
         r->resources_failed=1;return -1;
     }
@@ -454,6 +506,7 @@ int pod_glide_original_frame_begin(pod_glide_original *r) {
 static const struct { uint8_t mode,depth_write,constant_color;uint32_t color,blend[2]; }
 pass_states[POD_PASS_COUNT]={
     [POD_PASS_SCENE]={4,1,0,0,{4,0}},
+    [POD_PASS_GLOSSY]={8,1,0,0,{1,5}},
     [POD_PASS_MOVING]={0xa,1,0,0,{4,0}},
     [POD_PASS_CAR]={0,1,0,0,{4,0}},
     [POD_PASS_GHOST]={6,1,0,0,{1,5}},
@@ -477,6 +530,51 @@ int pod_glide_original_pass(pod_glide_original *r,pod_render_pass pass) {
     r->data[0x6dae88-POD_GLIDE_IMAGE_BASE]=pass_states[pass].mode;
     put(r,0x5ede3c,UINT32_MAX);
     return invoke(r,pass_setup,pass,0,0,0,0,0);
+}
+/* 49CCC1..49CCF9 and, with EAX set, 49CD45..49CD52. */
+static void sky_setup(void) {
+    static const uint32_t mipmap[]={0,0,0},texture[]={0,1},color[]={4,3,0,1,0};
+    uint32_t after=g_eax,mask=!!after,clamp[]={0,!!after,!!after};
+    if(!after) {
+        hle_call_guest(hle_resolve("_grTexMipMapMode@12"),3,mipmap);
+        hle_call_guest(hle_resolve("_guTexCombineFunction@8"),2,texture);
+        hle_call_guest(hle_resolve("_grColorCombine@20"),5,color);
+    }
+    hle_call_guest(hle_resolve("_grTexClampMode@12"),3,clamp);
+    hle_call_guest(hle_resolve("_grDepthMask@4"),1,&mask);
+    g_esp+=4;
+}
+int pod_glide_original_has_sky(const pod_glide_original *r) {
+    uint32_t enabled=0;
+    if(!r || !r->sky)return 0;
+    memcpy(&enabled,r->data+0x697750-POD_GLIDE_IMAGE_BASE,4);
+    return enabled || r->data[0x696ef9-POD_GLIDE_IMAGE_BASE];
+}
+int pod_glide_original_sky(pod_glide_original *r,uint32_t camera) {
+    if(!r || active || r->resources_failed || !camera)return -1;
+    if(!pod_glide_original_has_sky(r))return 0;
+    if(r->sky==POD_GLIDE_SKY_LOADED) {
+        /* 49B6D1: sky and horizon preparation at the start of a race. The
+         * horizon surrounds the bounds of all the track sectors. */
+        if(invoke(r,pod3dfx_sub_0048E32C,0,0,0,0,0,0) ||
+           (r->data[0x696ef9-POD_GLIDE_IMAGE_BASE] &&
+            invoke(r,pod3dfx_sub_00497E60,0,0,0,0,0,0)))return -1;
+        r->sky=POD_GLIDE_SKY_READY;
+    }
+    uint32_t texture,enabled,horizon;
+    memcpy(&texture,r->data+0x69774c-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(&enabled,r->data+0x697750-POD_GLIDE_IMAGE_BASE,4);
+    memcpy(&horizon,r->data+0x6885e0-POD_GLIDE_IMAGE_BASE,4);
+    if(pod_glide_original_pass(r,POD_PASS_CAR))return -1;
+    if(enabled && (texture==UINT32_MAX || invoke(r,sky_setup,0,0,0,0,0,0) ||
+       invoke(r,pod3dfx_sub_004A0370,texture,0,0,0,0,0) ||
+       invoke(r,pod3dfx_sub_0048D014,camera,0,0,0,0,0) ||
+       invoke(r,sky_setup,1,0,0,0,0,0)))return -1;
+    if(horizon && r->data[0x696ef9-POD_GLIDE_IMAGE_BASE]) {
+        r->data[0x6dae88-POD_GLIDE_IMAGE_BASE]=1;
+        if(invoke(r,pod3dfx_sub_0049845C,camera,0,0,0,0,0))return -1;
+    }
+    return 0;
 }
 int pod_glide_original_lighting(pod_glide_original *r,const pod_render_lighting *lighting) {
     if(!r || active || !lighting)return -1;
@@ -560,6 +658,36 @@ static int asset_count(const pod_glide_original_stream *input,uint32_t *count) {
     if(asset_word(input,count) || *count>32767)return -1;
     return 0;
 }
+/* A named texture group is loaded once: 464649..4648E9 and 4649C5..4649E3. */
+static int world_texture(pod_glide_original *r,const pod_glide_original_stream *input,
+    uint32_t name,unsigned group) {
+    memset(r->data+name-POD_GLIDE_IMAGE_BASE,0,256);
+    if(asset_name(input,(char *)r->data+name-POD_GLIDE_IMAGE_BASE) ||
+       invoke(r,pod3dfx_sub_004A0EA8,name,0,0,0,0,0))return -1;
+    if(r->result==UINT32_MAX)return invoke(r,pod3dfx_sub_004A0410,r->reader,group,0,name,0,0);
+    return invoke(r,pod3dfx_sub_004A0C94,r->reader,0,0,2,0,0);
+}
+/* 464806..4649E3: what follows the circuit's graphics up to its horizon and
+ * sky. Both belong to the private renderer, with the values of its own file. */
+static int world_sky(pod_glide_original *r,const pod_glide_original_stream *input) {
+    static const uint32_t parameters[]={0x69777c,0x697780,0x697750,0x697748,
+        0x697768,0x697774,0x697778,0x697770};
+    uint32_t count,value;char name[256];
+    if(asset_name(input,name))return -1;
+    if(strcmp(name,"NEANT") && (asset_count(input,&count) ||
+       asset_skip(input,(uint64_t)count*56)))return -1; /* 4628F8 */
+    if(asset_skip(input,16) || asset_word(input,&value))return -1;
+    r->data[0x696ef9-POD_GLIDE_IMAGE_BASE]=(uint8_t)value;
+    if(asset_skip(input,4) || world_texture(r,input,0x6a2bb0,1))return -1;
+    for(unsigned i=0;i<sizeof parameters/sizeof *parameters;i++) {
+        if(asset_word(input,&value))return -1;
+        put(r,parameters[i],parameters[i]==0x697770?(uint32_t)((int32_t)value/2):value);
+        if(parameters[i]==0x697774)
+            r->data[0x696ea0-POD_GLIDE_IMAGE_BASE]=(int32_t)value>=0;
+    }
+    put(r,0x6885e0,0);r->sky=POD_GLIDE_SKY_LOADED;
+    return world_texture(r,input,0x6a2ab0,2);
+}
 static int world_additional_graphics(pod_glide_original *r,
     const pod_glide_original_stream *input,unsigned nodes) {
     uint32_t count,items,links;char name[256];
@@ -610,8 +738,17 @@ static int world_additional_graphics(pod_glide_original *r,
                (!strcmp(name,"wrongway.ani") && asset_skip(input,8)) ||
                invoke(r,pod3dfx_sub_0045E93C,r->reader,0,0,2,0,0) || !r->result)return -1;
         }
+        /* 462A1A..462E89: the instances of those graphics, one list for the
+         * whole circuit and one for each node. The common game owns them. */
+        if(asset_word(input,&count))return -1;
+        for(unsigned i=0;i<=nodes;i++) {
+            if(asset_count(input,&count) || asset_word(input,&items))return -1;
+            for(unsigned j=0;j<count;j++)
+                if(asset_skip(input,20) || asset_count(input,&links) ||
+                   asset_skip(input,(uint64_t)links*8+48))return -1;
+        }
     }
-    return 0;
+    return world_sky(r,input);
 }
 int pod_glide_original_car_file(pod_glide_original *r,const pod_glide_original_stream *input) {
     if(!r || !r->resources_ready || reader_begin(r,input))return -1;
@@ -641,8 +778,23 @@ int pod_glide_original_chrome_file(pod_glide_original *r,const pod_glide_origina
        asset_skip(input,(uint64_t)sections*4))return -1;
     return pod_glide_original_textures_load(r,input,"chrome",10);
 }
+/* Sector record of a track mesh with glossy faces, found by 4A14A8 among those
+ * with a group number at +1Fh (triangles) or +39h (quads). */
+uint32_t pod_glide_original_glossy(const pod_glide_original *r,uint32_t object) {
+    for(uint32_t i=0;r && i<r->sector_count;i++) {
+        uint32_t sector=r->sectors+i*0x58;
+        if(MEM32(sector)==object)return MEM32(sector+0x3c)?sector:0;
+    }
+    return 0;
+}
+int pod_glide_original_draw_glossy(pod_glide_original *r,uint32_t sector,
+    uint32_t camera,uint32_t light_context) {
+    if(!r || r->resources_failed || !sector || !camera)return -1;
+    return invoke(r,pod3dfx_sub_004A1354,sector,light_context,0,camera,0,0);
+}
 int pod_glide_original_world_file(pod_glide_original *r,const pod_glide_original_stream *input) {
     if(!r || !r->resources_ready || reader_begin(r,input))return -1;
+    world_mark(r);
     uint32_t file_size,sections,version,flags,count;char level[256];int result=-1;
     void *name=scene_allocate(r,256);
     if(!name || input->key!=0xf7e || asset_word(input,&file_size) || !file_size ||
@@ -656,7 +808,11 @@ int pod_glide_original_world_file(pod_glide_original *r,const pod_glide_original
        asset_name(input,name) || !*(const char *)name)goto done;
     r->data[0x6da51a-POD_GLIDE_IMAGE_BASE]=1;
     if(invoke(r,pod3dfx_sub_004A0410,r->reader,0,0,hle_va(name),0,0) ||
-       asset_word(input,&flags) || flags>255 || asset_word(input,&count) || count>32767)goto done;
+       asset_word(input,&flags) || flags>255 || asset_word(input,&count) || !count || count>32767)goto done;
+    void *sectors=scene_allocate(r,count*0x58);if(!sectors)goto done;
+    memset(sectors,0,count*0x58);
+    r->sectors=hle_va(sectors);r->sector_count=count;
+    put(r,0x5bff74,count);put(r,0x5bff78,r->sectors);
     for(unsigned i=0;i<count;i++) {
         if(invoke(r,pod3dfx_sub_00460C84,r->reader,0,flags,hle_va(name),0,0) || !r->result)goto done;
         uint32_t object=r->result;MEM8(object+6)=1;
@@ -667,9 +823,12 @@ int pod_glide_original_world_file(pod_glide_original *r,const pod_glide_original
         /* Original 464094..4640A7 follows each mesh with static vertex light
          * bytes and a 24-byte node record. Common MMX traversal owns nodes;
          * its pose is applied to the separate original Glide mesh at draw. */
-        if(asset_skip(input,24))goto done;
+        uint32_t sector=r->sectors+i*0x58;MEM32(sector)=object;
+        if(input->read(input->opaque,hle_ptr(sector+0x10),24))goto done;
+        MEM32(sector+0x18)-=0x20000; /* 4640BA */
     }
     result=world_additional_graphics(r,input,count);
+    if(!result)result=invoke(r,pod3dfx_sub_004A14A8,0,0,0,0,0,0); /* 49B529 */
 done:
     reader_end(r);if(result)r->resources_failed=1;
     return result;
@@ -750,7 +909,10 @@ int pod_glide_original_view(pod_glide_original *r,const pod_render_view *view) {
     put(r,0x587340,0);put(r,0x587358,view->projection_parameter);
     put(r,0x6aab8c,view->distance_parameters[0]);put(r,0x6aab94,view->distance_parameters[1]);
     put(r,0x6970a8,view->physical_width);put(r,0x6970ac,view->physical_height);
-    for(unsigned i=0;i<4;i++)put(r,0x697214+i*4,view->bounds[i]);
+    for(unsigned i=0;i<4;i++) {
+        put(r,0x697214+i*4,view->bounds[i]);
+        put(r,0x696ec4+i*4,view->bounds[i]); /* 49B299: the sky's copy */
+    }
     put(r,0x697224,view->origin[0]);put(r,0x697228,view->origin[1]);
     put(r,0x69722c,view->viewport_border);
     /* Camera setup 41DD72..41DD95 / Glide 41DE96..41DEB9 normalizes these

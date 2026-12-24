@@ -30,6 +30,13 @@ void pod_render_pipeline_world_drawn(void);
 /* Wheel effects at the entries of 45D56C and 45CDEC. */
 void pod_render_pipeline_skid_mark(void);
 void pod_render_pipeline_smoke(uint32_t smoke);
+/* 4A7710 precedes the loading of all the cars; 496DA8 discards the circuit of
+ * the previous race. */
+void pod_render_pipeline_new_cars(void);
+void pod_render_pipeline_new_race(void);
+/* 483BA8 and 4842D8 rasterise the MMX sky and horizon behind the finished
+ * frame. Nonzero when the original Glide ones have replaced them. */
+int pod_render_pipeline_background(void);
 void pod_render_pipeline_model(uint32_t object,uint32_t name,uint32_t stream);
 void pod_render_pipeline_fence(uint32_t function,int after);
 /* A newly reached MMX polygon producer outside the selected block is a

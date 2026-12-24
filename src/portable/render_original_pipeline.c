@@ -12,6 +12,7 @@ static struct {
     uint32_t mirror_lights;
     int pass; /* pass whose state is bound, or -1 */
     uint32_t skid_camera; /* postponed skid-mark pass, or 0 */
+    int sky; /* drawn in the pending frame */
     char error[512];
 } pipeline;
 static void fail(const char *what) {
@@ -21,6 +22,9 @@ static void fail(const char *what) {
     pipeline.pending=0;
 }
 void pod_render_pipeline_close(void) {
+    /* The process can end while another guest thread is loading a circuit:
+     * nothing it still uses may be freed then. */
+    if(pod_glide_original_busy(pipeline.renderer))return;
     if(pipeline.pending)pod_glide_offscreen_defer_cancel();
     pod_original_scene_close(pipeline.scene);
     if(pipeline.renderer) {
@@ -57,17 +61,32 @@ void pod_render_pipeline_model(uint32_t object,uint32_t name,uint32_t stream) {
     if(!pipeline.scene || pipeline.error[0])return;
     if(pod_original_scene_model(pipeline.scene,object,name,stream))fail("resource binding");
 }
+static int begin_frame(void) {
+    if(pipeline.pending)return 0;
+    if(pod_glide_original_frame_begin(pipeline.renderer) || pod_glide_offscreen_defer_begin()){
+        fail("frame capture");return -1;
+    }
+    pipeline.pending=1;pipeline.pass=-1;pipeline.sky=0;return 0;
+}
+void pod_render_pipeline_new_cars(void) {
+    if(!pipeline.scene || pipeline.error[0])return;
+    if(pipeline.pending || pod_original_scene_new_cars(pipeline.scene))fail("new cars");
+}
+void pod_render_pipeline_new_race(void) {
+    if(!pipeline.scene || pipeline.error[0])return;
+    if(pipeline.pending)fail("new race before frame completion");
+    else pod_original_scene_new_race(pipeline.scene);
+}
+int pod_render_pipeline_background(void) {
+    return pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE &&
+        (pipeline.error[0] || (pipeline.pending && pipeline.sky));
+}
 int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,uint32_t camera,uint32_t lights) {
     if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE)return 0;
     if(pipeline.error[0])return 1; /* Host observes error; never mix renderers. */
     if(entry>=3){fail("unsupported object entry");return 1;}
     if(pod_render_mirror_from_mmx() && pod_render_mirror_closed_from_mmx())return 1;
-    if(!pipeline.pending) {
-        if(pod_glide_original_frame_begin(pipeline.renderer) || pod_glide_offscreen_defer_begin()){
-            fail("frame capture");return 1;
-        }
-        pipeline.pending=1;pipeline.pass=-1;
-    }
+    if(begin_frame())return 1;
     int pass=pod_render_pass_from_mmx(caller,object);
     if(pass!=pipeline.pass) {
         if(pod_glide_original_pass(pipeline.renderer,pass)){fail("scene pass");return 1;}
@@ -89,6 +108,18 @@ void pod_render_pipeline_smoke(uint32_t smoke) {
     if(pipeline.scene)pod_render_smoke_fade_mmx(smoke,pipeline.style!=POD_RENDER_SOFTWARE);
 }
 void pod_render_pipeline_world_drawn(void) {
+    if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE && !pipeline.error[0] &&
+       pod_original_scene_has_glossy(pipeline.scene) && !begin_frame()) {
+        if(pod_glide_original_pass(pipeline.renderer,POD_PASS_GLOSSY) ||
+           pod_original_scene_glossy(pipeline.scene)){fail("glossy faces");return;}
+        pipeline.pass=-1;
+    }
+    if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE && !pipeline.error[0] &&
+       pod_original_scene_has_sky(pipeline.scene) && !begin_frame()) {
+        /* 49CCC1..49CD66: after the world, before anything blended over it. */
+        if(pod_original_scene_sky(pipeline.scene)){fail("sky");return;}
+        pipeline.pass=-1;pipeline.sky=1;
+    }
     uint32_t camera=pipeline.skid_camera,function=g_cur_func;
     if(!camera || pipeline.error[0])return;
     recomp_func_t routine=recomp_lookup(0x45d6d0);
@@ -116,6 +147,9 @@ void pod_render_pipeline_fence(uint32_t function,int after) {
        MEM32(0x661240)!=640 || MEM32(0x661244)!=480) {
         fail("unsupported frame target");return;
     }
+    /* The Glide scene starts from a black buffer (49CA3E); without the MMX sky
+     * nothing else clears what the previous frame left here. */
+    if(pipeline.sky)memset(hle_ptr(buffer),0,(size_t)pitch*480);
     if(pod_glide_offscreen_defer_submit_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480) ||
        pod_glide_offscreen_read_rgb565(hle_ptr(buffer),pitch,(size_t)pitch*480)) {
         fail("frame composition");return;

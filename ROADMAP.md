@@ -26,8 +26,8 @@ Remaining for it:
 
 - A complete split-screen race with two players. All 16 circuits of the first menu page
   start and draw with Software and 3Dfx; complete races on them are still to be played.
-- 3Dfx: the sky is the one of the Software game, and the original passes for transparent
-  track faces and lights are not reproduced (docs/RENDER_UNIFICATION.md).
+- 3Dfx: the cars reflected in the glossy floors of Sewer and Plant 21, the light passes,
+  and sky and glossy floors in the rear-view mirror (docs/RENDER_UNIFICATION.md).
 - The championship end menu, which needs a finished race. Graphics Options is disabled by
   the original game.
 - Relift the separate Glide reference: six of its menu callbacks are still missing.
