@@ -95,7 +95,7 @@ The diagnostic configuration passes 21 CTests and the longer moving race
 documented in RENDER_UNIFICATION.md. Native UI observation confirmed the complete
 button/field frames, keyboard selection, 3DFX value, F11 fullscreen and return to
 a titled window. That UI check covered the main menu, not fullscreen racing.
-The active 3D integration target remains one 640×480 RGB565 view; complete
+The active 3D integration target remains 640×480 RGB565; complete
 gameplay, other resolutions/effects and all live-3D menus are not certified.
 Evidence is under ignored `work/render-unification/`.
 

@@ -182,14 +182,44 @@ Corrected on 2026-12-24: every 3Dfx run above drew the 3D scene mirrored left to
 right. The adapter built the viewport lookup with Glide 499718, which only the
 rear-view mirror pass (4A6B75) uses and which runs X from right to left. The main
 view uses 499560. A race in Beltane now shows the same scene in both renderers,
-and `pod_glide_object` checks the X direction. The MMX rear-view mirror pass
-(499C0C) resets the drawing queue before the frame is complete, which the pipeline
-reports as an error: the mirror is therefore not supported with 3Dfx yet, and this
-has not been run.
+and `pod_glide_object` checks the X direction.
+
+The rear-view mirror (type RETRO during a race) works with 3Dfx. The MMX pass
+499C0C draws each track sector through 427448, which repeats the body of 42663C
+inline, so its quad half (457660) is sent to the same original Glide entry
+004267F0 and its triangle half (458280) is consumed. The view then uses the Glide
+mirror lookup 499718 and its own tables. While the mirror opens, the visible
+rectangle follows the MMX border, because 499718 has none. The frame that the
+original Glide game draws around its mirror (4A67F8) is not shown: the pass that
+runs is the MMX one. `pod_original_pipeline` checks that the mirror swaps sides.
+
+The original Glide scene 0049CAB4 draws in passes, each with its own packet mode
+(006DAE88), blending and depth writes. `pod_render_pass_from_mmx` derives the pass from
+the MMX routine that submits the object, and `pod_glide_original_pass` binds the state:
+
+| Pass | Mode | Blend (source, destination) | Depth writes |
+|---|---|---|---|
+| Track sectors | 4 | one, zero | yes |
+| Moving objects of a sector | 0xA | one, zero | yes |
+| Cars | 0 | one, zero | yes |
+| Time-attack ghost car | 6 | source alpha, 1 - source alpha | yes |
+| Car shadows, skid marks | 2 | zero, source alpha | no |
+| Smoke | 5 | source alpha, one | yes |
+
+The depth function is LEQUAL, as set at 0049CC57. MMX draws the skid marks (0045D6D0)
+before the world because it sorts its queue, so the pipeline postpones them until the
+entry of 004568EC. Two values also differ between the games and follow the selected
+renderer: skid marks lie 3/8 of the wheel radius above the road with Glide, and smoke
+fades more slowly (`render_scene_state.c`).
+
+Not reproduced yet: the Glide sky (0048D014, from the BL4 file; the common 2D background
+shows the Software one, and its colours differ on some circuits), mode 7 before the sky,
+mode 8 and the second track traversal in mode 0xB. The ghost car has not been checked in
+a race.
 
 Evidence paths are relative to ignored `work/render-unification/`.
-The current live target is **640×480 RGB565, one view**. Other formats, split
-views, all effects/circuits and every live-3D menu are not certified. The
+The current live target is **640×480 RGB565**. A two-player split-screen race
+starts and draws both views with 3Dfx. Other formats, all effects/circuits and every live-3D menu are not certified. The
 observed GAMMA menu preview issues no live geometry, so it remains common 2D;
 any actual menu geometry reaches the same selected 3D boundary. Existing HUD
 appearance anomalies also seen in Software are not resolved by this work.

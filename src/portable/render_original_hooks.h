@@ -17,7 +17,7 @@ extern void sub_00465E08(void),sub_00490720(void),sub_00498328(void),sub_0049847
     uint32_t _fence=(func)==sub_00490720?0x490720u:(func)==sub_00498328?0x498328u: \
         (func)==sub_0049847C?0x49847cu:0u; \
     if(_fence)pod_render_pipeline_fence(_fence,0); \
-    if(_entry && pod_render_pipeline_object(_entry-1,g_eax,g_edx,g_ebx))g_esp+=4; else func(); \
+    if(_entry && pod_render_pipeline_object(_caller,_entry-1,g_eax,g_edx,g_ebx))g_esp+=4; else func(); \
     if(_fence)pod_render_pipeline_fence(_fence,1); \
     if(_name)pod_render_pipeline_model(g_eax,_name,_stream); \
     if((func)==sub_00428AD8)pod_render_style_menu_loaded(); \

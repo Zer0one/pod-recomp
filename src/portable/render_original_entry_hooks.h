@@ -19,7 +19,23 @@
     unsigned _original_entry=(va)==0x42663cu?1u:(va)==0x426720u?2u:(va)==0x427248u?3u:0u; \
     if(_original_entry) { \
         RECOMP_REGS_OUT(); \
-        if(pod_render_pipeline_object(_original_entry-1,g_eax,g_edx,g_ebx)){g_esp+=4;return;} \
+        if(pod_render_pipeline_object(0,_original_entry-1,g_eax,g_edx,g_ebx)){g_esp+=4;return;} \
+        RECOMP_REGS_IN(); \
+    } \
+    if((va)==0x45d6d0u) { \
+        RECOMP_REGS_OUT(); \
+        if(pod_render_pipeline_skid_marks(g_eax)){g_esp+=4;return;} \
+        RECOMP_REGS_IN(); \
+    } \
+    if((va)==0x45d56cu){RECOMP_REGS_OUT();pod_render_pipeline_skid_mark();} \
+    if((va)==0x45cdecu)pod_render_pipeline_smoke(g_eax); \
+    if((va)==0x4568ecu) { \
+        RECOMP_REGS_OUT();pod_render_pipeline_world_drawn();RECOMP_REGS_IN(); \
+    } \
+    if((va)==0x427448u)pod_render_pipeline_mirror_sector(g_eax); \
+    if((va)==0x457660u || (va)==0x458280u) { \
+        RECOMP_REGS_OUT(); \
+        if(pod_render_pipeline_mirror_mesh(va,g_eax,g_ebx)){g_esp+=4;return;} \
         RECOMP_REGS_IN(); \
     } \
     if((va)==0x4907f4u)pod_render_pipeline_software_submission(); \

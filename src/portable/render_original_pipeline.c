@@ -1,5 +1,6 @@
 #include "render_original_pipeline.h"
 #include "render_original_scene.h"
+#include "render_scene_state.h"
 #include "glide_bootstrap.h"
 #include "win32hle.h"
 #include <stdio.h>
@@ -8,6 +9,9 @@ static struct {
     pod_glide_original *renderer;pod_original_scene *scene;
     pod_render_style style;int pending;
     unsigned objects,frames;
+    uint32_t mirror_lights;
+    int pass; /* pass whose state is bound, or -1 */
+    uint32_t skid_camera; /* postponed skid-mark pass, or 0 */
     char error[512];
 } pipeline;
 static void fail(const char *what) {
@@ -53,19 +57,53 @@ void pod_render_pipeline_model(uint32_t object,uint32_t name,uint32_t stream) {
     if(!pipeline.scene || pipeline.error[0])return;
     if(pod_original_scene_model(pipeline.scene,object,name,stream))fail("resource binding");
 }
-int pod_render_pipeline_object(unsigned entry,uint32_t object,uint32_t camera,uint32_t lights) {
+int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,uint32_t camera,uint32_t lights) {
     if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE)return 0;
     if(pipeline.error[0])return 1; /* Host observes error; never mix renderers. */
     if(entry>=3){fail("unsupported object entry");return 1;}
+    if(pod_render_mirror_from_mmx() && pod_render_mirror_closed_from_mmx())return 1;
     if(!pipeline.pending) {
         if(pod_glide_original_frame_begin(pipeline.renderer) || pod_glide_offscreen_defer_begin()){
             fail("frame capture");return 1;
         }
-        pipeline.pending=1;
+        pipeline.pending=1;pipeline.pass=-1;
+    }
+    int pass=pod_render_pass_from_mmx(caller,object);
+    if(pass!=pipeline.pass) {
+        if(pod_glide_original_pass(pipeline.renderer,pass)){fail("scene pass");return 1;}
+        pipeline.pass=pass;
     }
     if(pod_original_scene_draw(pipeline.scene,entry,object,camera,lights))fail("object drawing");
     else pipeline.objects++;
     return 1;
+}
+int pod_render_pipeline_skid_marks(uint32_t camera) {
+    if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || pipeline.error[0])return 0;
+    if(!pipeline.skid_camera)return pipeline.skid_camera=camera,1;
+    pipeline.skid_camera=0;return 0;
+}
+void pod_render_pipeline_skid_mark(void) {
+    if(pipeline.scene && pipeline.style!=POD_RENDER_SOFTWARE)pod_render_raise_skid_mark_mmx();
+}
+void pod_render_pipeline_smoke(uint32_t smoke) {
+    if(pipeline.scene)pod_render_smoke_fade_mmx(smoke,pipeline.style!=POD_RENDER_SOFTWARE);
+}
+void pod_render_pipeline_world_drawn(void) {
+    uint32_t camera=pipeline.skid_camera,function=g_cur_func;
+    if(!camera || pipeline.error[0])return;
+    recomp_func_t routine=recomp_lookup(0x45d6d0);
+    if(!routine){fail("skid-mark pass");return;}
+    /* The original routine preserves every register except EAX and the flags,
+     * which mean nothing at the function entry this runs from. */
+    uint32_t eax=g_eax;g_eax=camera;
+    PUSH32(g_esp,RECOMP_RETADDR);routine();g_eax=eax;
+    pipeline.skid_camera=0;g_cur_func=function;
+}
+void pod_render_pipeline_mirror_sector(uint32_t lights){pipeline.mirror_lights=lights;}
+int pod_render_pipeline_mirror_mesh(uint32_t function,uint32_t object,uint32_t camera) {
+    if(!pipeline.scene || pipeline.style==POD_RENDER_SOFTWARE || !pod_render_mirror_from_mmx())return 0;
+    if(function!=0x457660)return 1;
+    return pod_render_pipeline_object(function,0,object,camera,pipeline.mirror_lights);
 }
 void pod_render_pipeline_fence(uint32_t function,int after) {
     if(!pipeline.scene || pipeline.error[0] || after || !pipeline.pending)return;

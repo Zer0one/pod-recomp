@@ -22,6 +22,8 @@ uint32_t pod_glide_original_last_failure(const pod_glide_original *renderer);
 int pod_glide_original_context_begin(pod_glide_original *renderer);
 /* Original view-pass material-cache invalidation at 49D251, before objects. */
 int pod_glide_original_frame_begin(pod_glide_original *renderer);
+/* Packet mode, blending and depth writes of one pass of the original scene. */
+int pod_glide_original_pass(pod_glide_original *renderer,pod_render_pass pass);
 int pod_glide_original_lighting(pod_glide_original *renderer,const pod_render_lighting *lighting);
 /* Synchronous, read-only resource stream. The shared asset service owns the
  * stream and its position; the original Glide loader owns geometry decoding.

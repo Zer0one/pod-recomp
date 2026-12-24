@@ -8,7 +8,7 @@ versions follow [SemVer](https://semver.org/).
 ### Added
 - macOS, opt-in (`POD_UNIFIED_RENDERER=ON`): a RENDER control in the main menu selects the
   original Software or the original 3Dfx drawing, over one shared game and its 2D. The
-  choice is saved. Limited to one 640x480 view (docs/RENDER_UNIFICATION.md).
+  choice is saved. Limited to 640x480 (docs/RENDER_UNIFICATION.md).
 
 ### Fixed
 - Seven menu callbacks named only by a table in the data were missing from the lift, so
@@ -17,6 +17,10 @@ versions follow [SemVer](https://semver.org/).
   `tools/catalog.py` and `run_lift.py` again to pick it up.
 - macOS: settings survive a restart. The runtime appended a new section to `Ubi.ini` on
   every write while the game reads the first one; keys are now updated in place.
+- macOS, 3Dfx drawing: turning on the rear-view mirror (type RETRO in a race) left the 3D
+  scene black and closed the game. The mirror is now drawn.
+- macOS, 3Dfx drawing: tyre smoke, skid marks and car shadows were opaque black shapes.
+  They now use the blending, order and height of the original 3Dfx game.
 - macOS: the MUSIC and SOUND FX volumes in Options did nothing, because the host offered
   no mixer. They now work and set the game's own volume, not the system's.
 - macOS: a quick click or trackpad tap could be missed by the menus, which read the mouse

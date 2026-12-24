@@ -14,8 +14,22 @@ pod_render_style pod_render_pipeline_style(void);
 const char *pod_render_pipeline_error(void);
 /* Guest call-boundary adapters. A handled object call preserves machine state;
  * the call gate consumes the original return marker. No software polygon path
- * executes for a handled object. Failures latch an error for the host. */
-int pod_render_pipeline_object(unsigned entry,uint32_t object,uint32_t camera,uint32_t lights);
+ * executes for a handled object. The calling MMX routine selects the pass. Failures latch an error for the host. */
+int pod_render_pipeline_object(uint32_t caller,unsigned entry,uint32_t object,uint32_t camera,uint32_t lights);
+/* The rear-view mirror pass draws each track sector with the body of 42663C
+ * repeated inline (427448). Sector: its lighting context. Mesh: its quad and
+ * triangle halves; the first draws the whole object, the second is consumed. */
+void pod_render_pipeline_mirror_sector(uint32_t lights);
+int pod_render_pipeline_mirror_mesh(uint32_t function,uint32_t object,uint32_t camera);
+/* MMX draws the skid marks (45D6D0) before the world, for its sorted queue;
+ * the original Glide scene draws them over the finished world. The first call
+ * of a frame is postponed until the entry of 4568EC, which follows the last
+ * track sector. Returns nonzero when the routine must not run yet. */
+int pod_render_pipeline_skid_marks(uint32_t camera);
+void pod_render_pipeline_world_drawn(void);
+/* Wheel effects at the entries of 45D56C and 45CDEC. */
+void pod_render_pipeline_skid_mark(void);
+void pod_render_pipeline_smoke(uint32_t smoke);
 void pod_render_pipeline_model(uint32_t object,uint32_t name,uint32_t stream);
 void pod_render_pipeline_fence(uint32_t function,int after);
 /* A newly reached MMX polygon producer outside the selected block is a

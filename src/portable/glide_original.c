@@ -45,6 +45,7 @@ static void put(pod_glide_original *r,uint32_t va,uint32_t value);
 recomp_func_t pod_glide_original_lookup(uint32_t va);
 void pod3dfx_sub_00486544(void);
 void pod3dfx_sub_00499560(void);
+void pod3dfx_sub_00499718(void);
 #ifdef POD_GLIDE_OBJECT_BLOCK
 void pod3dfx_sub_004267F0(void);
 void pod3dfx_sub_004268F8(void);
@@ -429,7 +430,7 @@ int pod_glide_original_resources_begin(pod_glide_original *r) {
 }
 static void context_setup(void) {
     static const struct {const char *name;unsigned count;uint32_t args[3];} calls[]={
-        {"_grDepthBufferMode@4",1,{2}}, {"_grDepthBufferFunction@4",1,{1}},
+        {"_grDepthBufferMode@4",1,{2}}, {"_grDepthBufferFunction@4",1,{3}},
         {"_grDepthMask@4",1,{1}}, {"_guTexCombineFunction@8",2,{0,1}},
         {"_grTexFilterMode@12",3,{0,1,1}}, {"_grTexClampMode@12",3,{0,1,1}},
         {"_grTexMipMapMode@12",3,{0,0,0}}, {"_guAlphaSource@4",1,{1}}
@@ -447,6 +448,35 @@ int pod_glide_original_context_begin(pod_glide_original *r) {
 int pod_glide_original_frame_begin(pod_glide_original *r) {
     if(!r || active || r->resources_failed)return -1;
     put(r,0x5ede3c,UINT32_MAX);return 0;
+}
+/* Every value comes from the original scene routine 49CAB4, or 427544 for the
+ * moving objects of a sector. The depth function (LEQUAL) is set at 49CC57. */
+static const struct { uint8_t mode,depth_write,constant_color;uint32_t color,blend[2]; }
+pass_states[POD_PASS_COUNT]={
+    [POD_PASS_SCENE]={4,1,0,0,{4,0}},
+    [POD_PASS_MOVING]={0xa,1,0,0,{4,0}},
+    [POD_PASS_CAR]={0,1,0,0,{4,0}},
+    [POD_PASS_GHOST]={6,1,0,0,{1,5}},
+    [POD_PASS_SHADOW]={2,0,1,0,{0,1}},
+    [POD_PASS_SMOKE]={5,1,1,0xffffff,{1,4}},
+};
+static void pass_setup(void) {
+    unsigned pass=g_eax;
+    uint32_t mask=pass_states[pass].depth_write,combine=1,color=pass_states[pass].color;
+    uint32_t blend[4]={pass_states[pass].blend[0],pass_states[pass].blend[1],0,0};
+    hle_call_guest(hle_resolve("_grDepthMask@4"),1,&mask);
+    hle_call_guest(hle_resolve("_grAlphaBlendFunction@16"),4,blend);
+    if(pass_states[pass].constant_color) {
+        hle_call_guest(hle_resolve("_guColorCombineFunction@4"),1,&combine);
+        hle_call_guest(hle_resolve("_grConstantColorValue@4"),1,&color);
+    }
+    g_esp+=4;
+}
+int pod_glide_original_pass(pod_glide_original *r,pod_render_pass pass) {
+    if(!r || active || r->resources_failed || (unsigned)pass>=POD_PASS_COUNT)return -1;
+    r->data[0x6dae88-POD_GLIDE_IMAGE_BASE]=pass_states[pass].mode;
+    put(r,0x5ede3c,UINT32_MAX);
+    return invoke(r,pass_setup,pass,0,0,0,0,0);
 }
 int pod_glide_original_lighting(pod_glide_original *r,const pod_render_lighting *lighting) {
     if(!r || active || !lighting)return -1;
@@ -729,7 +759,10 @@ int pod_glide_original_view(pod_glide_original *r,const pod_render_view *view) {
     for(unsigned i=0;i<12;i++)put(r,0x6a2480+i*4,(uint32_t)view->clip_planes[i/3][i%3]);
     if(invoke(r,pod3dfx_sub_00457048,view->width,0,0,view->height,0,0) ||
        invoke(r,pod3dfx_sub_00456F2C,view->scale,0,0,0,0,0))return -1;
-    return invoke(r,pod3dfx_sub_00499560,0,0,0,0,0,0);
+    /* 4A6B3C..4A6B75: the mirror has its own tables, filled right to left. */
+    put(r,0x4ef458,view->mirrored?0x694e78:0x692e28);
+    put(r,0x4ef45c,view->mirrored?0x695ea0:0x693e50);
+    return invoke(r,view->mirrored?pod3dfx_sub_00499718:pod3dfx_sub_00499560,0,0,0,0,0,0);
 }
 int pod_glide_original_pose(pod_glide_original *r,uint32_t object,const pod_render_pose *pose) {
     if(!r || active || !object || !pose || r->resources_failed)return -1;
