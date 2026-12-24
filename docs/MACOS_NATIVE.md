@@ -62,6 +62,43 @@ On macOS the build also creates `build/native/POD.app`. This is a development
 bundle: it uses absolute project data/state paths and build/Homebrew dynamic
 libraries. It is not a relocatable or distributable application package.
 
+### Unified original Software / Glide development build (2026-11-12)
+
+The opt-in unified build uses one MMX game and common 2D, with original Software
+or Glide 3D selected in the main menu. It requires the pinned Glide executable,
+lift and original graphics resources already present in this local checkout.
+The MMX-on-Metal raster experiment remains OFF. Generate the original
+renderer-only block with `tools/portable/glide_render_slice.py --profile objects`
+after preparing the Glide reference lift; see [RENDER_UNIFICATION.md](RENDER_UNIFICATION.md).
+
+```sh
+cmake -S . -B build/unified -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DPOD_UNIFIED_RENDERER=ON -DPOD_BUILD_GLIDE_OBJECT_BLOCK=ON
+cmake --build build/unified -j 6
+ctest --test-dir build/unified --output-on-failure
+open build/unified/POD.app
+```
+
+The app uses the existing project `game/` and `work/native-state/` defaults; run the
+binary with `--game` and `--state-dir` to choose other locations. From One Player,
+Up focuses **RENDER** and Enter cycles **SOFTWARE / 3DFX**. Left/right also reach
+the adjacent field. Selection is saved in `renderer.cfg` under the state path.
+The **DIRECT3D** bitmap label is prepared but the backend is not implemented or
+selectable. `--render-style software|3dfx` overrides saved selection for a run.
+F11 (or Alt+Enter) toggles fullscreen via the common SDL presenter.
+
+The clean unified configuration builds/runs with renderer audit and scene
+verification OFF: 17 CTests pass, and `production-persistence/` reads a 3Dfx
+choice saved from the actual menu, then runs a bounded race and exits normally
+(236 frames, 12,881 original Glide object calls, zero pipeline failures).
+The diagnostic configuration passes 21 CTests and the longer moving race
+documented in RENDER_UNIFICATION.md. Native UI observation confirmed the complete
+button/field frames, keyboard selection, 3DFX value, F11 fullscreen and return to
+a titled window. That UI check covered the main menu, not fullscreen racing.
+The active 3D integration target remains one 640×480 RGB565 view; complete
+gameplay, other resolutions/effects and all live-3D menus are not certified.
+Evidence is under ignored `work/render-unification/`.
+
 ## Runtime and limits
 
 Default data: `game/`. Default writable state: `work/native-state/`, with

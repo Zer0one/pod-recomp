@@ -20,6 +20,15 @@ audio and graphics teardown: race WM_CLOSE and Quit Game / Yes complete through
 the original ExitProcess(0), including effects/CD runs. These bounded checks
 do not qualify extended gameplay or safe shared-library unload. This fork work is separate from the upstream renderer scope below.
 
+The opt-in unified build (`POD_UNIFIED_RENDERER=ON`) selects original Software or
+Glide drawing from the main menu; see [RENDER_UNIFICATION.md](docs/RENDER_UNIFICATION.md).
+Remaining for it:
+
+- The rear-view mirror with 3Dfx, split screen, and every circuit beyond Beltane.
+- Graphics Options and the championship end menu, not yet opened after the callback fix.
+- Relift the separate Glide reference: six of its menu callbacks are still missing.
+- Make scripted runs fail on an unresolved indirect call.
+
 ## Next
 
 - **Score a race of your own in conformance.** It plays (v0.1.0, by hand-written `--key`

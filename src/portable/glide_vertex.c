@@ -20,16 +20,27 @@ static inputs used(const pod_glide_state *s) {
     return u;
 }
 int pod_glide_uses_texture(const pod_glide_state *s) { return used(s).texture; }
-unsigned pod_glide_vertex_decode(const pod_glide_state *s,const float guest[12],pod_glide_vertex *v) {
+static unsigned decode(const pod_glide_state *s,const float guest[12],pod_glide_vertex *v,int alpha_buffer) {
     inputs u=used(s);
     int rgb=(u.local_rgb&&s->p[GS_COLOR_LOCAL]==0)||(u.other_rgb&&s->p[GS_COLOR_OTHER]==0);
-    int alpha=(u.local_alpha&&s->p[GS_COLOR_LOCAL]==0)||(u.other_alpha&&s->p[GS_COLOR_OTHER]==0)||s->p[GS_ALPHA_SOURCE]==1||s->p[GS_ALPHA_SOURCE]==3||s->p[GS_FOG_MODE]==1;
+    unsigned src=s->p[GS_SRC_RGB],dst=s->p[GS_DST_RGB];
+    int blended_alpha=src==1||src==5||src==15||dst==1||dst==5||dst==15;
+    int alpha=(u.local_alpha&&s->p[GS_COLOR_LOCAL]==0)||(u.other_alpha&&s->p[GS_COLOR_OTHER]==0)||
+        ((alpha_buffer||blended_alpha)&&(s->p[GS_ALPHA_SOURCE]==1||s->p[GS_ALPHA_SOURCE]==3))||
+        s->p[GS_FOG_MODE]==1;
     int z=s->p[GS_DEPTH_MODE]==1||((u.local_rgb||u.local_alpha)&&s->p[GS_COLOR_LOCAL]==2);
     int w=s->p[GS_DEPTH_MODE]==2||u.texture;
     const int mask[12]={1,1,0,rgb,rgb,rgb,z,alpha,w,u.texture,u.texture,0};
     float f[12]={0};
+    if(!alpha_buffer && !alpha)f[7]=255;
     for(unsigned k=0;k<12;k++)if(mask[k]) { if(!isfinite(guest[k]))return k+1; f[k]=guest[k]; }
     /* No grHints import in POD: TMU0 shares FBI oow; guest[11] is unused. */
     *v=(pod_glide_vertex){f[0],f[1],f[6],f[8],f[3],f[4],f[5],f[7],f[9],f[10],f[8],0};
     return 0;
+}
+unsigned pod_glide_vertex_decode(const pod_glide_state *s,const float guest[12],pod_glide_vertex *v) {
+    return decode(s,guest,v,1);
+}
+unsigned pod_glide_vertex_decode_rgb565(const pod_glide_state *s,const float guest[12],pod_glide_vertex *v) {
+    return decode(s,guest,v,0);
 }

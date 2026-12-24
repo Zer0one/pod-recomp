@@ -12,6 +12,11 @@ _Static_assert(sizeof(pod_glide_state)==448,"Glide state ABI");
 _Static_assert(sizeof(pod_glide_vertex)==48,"Glide vertex ABI");
 #define TEX_SLOTS 128
 #define BATCH_VERTICES 4096
+typedef struct deferred_draw {
+    struct deferred_draw *next;id<MTLTexture> texture;
+    pod_glide_state state;unsigned count;int lines;
+    pod_glide_vertex vertices[];
+} deferred_draw;
 struct pod_glide_gpu {
     id<MTLDevice> device; id<MTLCommandQueue> queue;
     id<MTLTexture> color[2],depth,textures[TEX_SLOTS],white;
@@ -21,7 +26,15 @@ struct pod_glide_gpu {
     id<MTLCommandBuffer> commands; id<MTLRenderCommandEncoder> encoder;
     pod_glide_vertex vertices[BATCH_VERTICES]; unsigned count;
     pod_glide_state state; int lines; unsigned width,height;
+    int recording;size_t deferred_bytes;
+    deferred_draw *first,*last;id<MTLTexture> replay_texture;
 };
+static void discard_deferred(pod_glide_gpu *g) {
+    while(g->first) {
+        deferred_draw *d=g->first;g->first=d->next;[d->texture release];free(d);
+    }
+    g->last=NULL;g->deferred_bytes=0;g->recording=0;
+}
 static MTLBlendFactor blend(unsigned n,int src) {
     switch(n) {
       case 0:return MTLBlendFactorZero;case 1:return MTLBlendFactorSourceAlpha;
@@ -97,7 +110,7 @@ static int batch(pod_glide_gpu *g) {
     [g->encoder setVertexBuffer:vertices offset:0 atIndex:0];
     [g->encoder setVertexBytes:s length:sizeof *s atIndex:1];
     [g->encoder setFragmentBytes:s length:sizeof *s atIndex:0];
-    id<MTLTexture> tex=s->p[15]&&s->p[15]<=TEX_SLOTS?g->textures[s->p[15]-1]:g->white;
+    id<MTLTexture> tex=s->p[15]&&s->p[15]<=TEX_SLOTS?(g->replay_texture?:g->textures[s->p[15]-1]):g->white;
     if(!tex){[vertices release];return -1;}
     [g->encoder setFragmentTexture:tex atIndex:0];[g->encoder setFragmentSamplerState:g->samplers[sk] atIndex:0];
     [g->encoder drawPrimitives:g->lines?MTLPrimitiveTypeLine:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:g->count];
@@ -115,6 +128,7 @@ static int finish(pod_glide_gpu *g) {
 void pod_glide_gpu_close(pod_glide_gpu *g) {
     if(!g)return;
     @autoreleasepool {
+        discard_deferred(g);
         if(finish(g)) {
             /* A rejected batch may leave an uncommitted encoder. Discard
              * its retained native objects before releasing the device. */
@@ -153,7 +167,7 @@ pod_glide_gpu *pod_glide_gpu_open(unsigned w,unsigned h,char *error,size_t cap) 
     }
 }
 int pod_glide_gpu_clear_depth(pod_glide_gpu *g,uint32_t c,float z) {
-    if(!g||!isfinite(z)||z<0||z>1)return -1;
+    if(!g||g->recording||!isfinite(z)||z<0||z>1)return -1;
     @autoreleasepool {
         if(batch(g))return -1;
         if(g->encoder){[g->encoder endEncoding];[g->encoder release];g->encoder=nil;}
@@ -162,16 +176,16 @@ int pod_glide_gpu_clear_depth(pod_glide_gpu *g,uint32_t c,float z) {
 }
 int pod_glide_gpu_clear(pod_glide_gpu *g,uint32_t c){return pod_glide_gpu_clear_depth(g,c,1);}
 int pod_glide_gpu_read_buffer(pod_glide_gpu *g,unsigned b,void *pixels,size_t size) {
-    if(!g||b>1||!pixels||size<(size_t)g->width*g->height*4)return -1;
+    if(!g||g->recording||b>1||!pixels||size<(size_t)g->width*g->height*4)return -1;
     @autoreleasepool {if(finish(g))return -1;[g->color[b] getBytes:pixels bytesPerRow:g->width*4 fromRegion:MTLRegionMake2D(0,0,g->width,g->height) mipmapLevel:0];return 0;}
 }
 int pod_glide_gpu_read(pod_glide_gpu *g,void *p,size_t n){return pod_glide_gpu_read_buffer(g,1,p,n);}
 int pod_glide_gpu_write_buffer(pod_glide_gpu *g,unsigned b,const void *p,size_t n) {
-    if(!g||b>1||!p||n<(size_t)g->width*g->height*4)return -1;
+    if(!g||g->recording||b>1||!p||n<(size_t)g->width*g->height*4)return -1;
     @autoreleasepool {if(finish(g))return -1;[g->color[b] replaceRegion:MTLRegionMake2D(0,0,g->width,g->height) mipmapLevel:0 withBytes:p bytesPerRow:g->width*4];return 0;}
 }
 int pod_glide_gpu_swap(pod_glide_gpu *g) {
-    if(!g)return -1;@autoreleasepool {if(finish(g))return -1;id<MTLTexture> t=g->color[0];g->color[0]=g->color[1];g->color[1]=t;return 0;}
+    if(!g||g->recording)return -1;@autoreleasepool {if(finish(g))return -1;id<MTLTexture> t=g->color[0];g->color[0]=g->color[1];g->color[1]=t;return 0;}
 }
 int pod_glide_gpu_texture(pod_glide_gpu *g,unsigned slot,unsigned w,unsigned h,unsigned levels,const uint32_t *pixels,size_t bytes) {
     if(!g||slot>=TEX_SLOTS||!pixels||!w||!h||w>256||h>256||!levels||levels>9)return -1;
@@ -196,7 +210,41 @@ int pod_glide_gpu_draw(pod_glide_gpu *g,const pod_glide_state *s,const pod_glide
     if(s->p[GS_TEXTURE]&&!g->textures[s->p[GS_TEXTURE]-1])return -1;
     for(unsigned i=16;i<20;i++)if(s->p[i]>7&&s->p[i]!=15)return -1;
     @autoreleasepool {
+        if(g->recording) {
+            size_t bytes=sizeof(deferred_draw)+n*sizeof *v;
+            if(bytes>32u*1024u*1024u-g->deferred_bytes)return -1;
+            deferred_draw *d=malloc(bytes);if(!d)return -1;
+            *d=(deferred_draw){.state=*s,.count=n,.lines=lines};
+            if(s->p[GS_TEXTURE])d->texture=[g->textures[s->p[GS_TEXTURE]-1] retain];
+            memcpy(d->vertices,v,n*sizeof *v);
+            if(g->last)g->last->next=d;else g->first=d;
+            g->last=d;g->deferred_bytes+=bytes;return 0;
+        }
         if(g->count&&(g->lines!=lines||memcmp(&g->state,s,sizeof *s)||g->count+n>BATCH_VERTICES))if(batch(g))return -1;
         g->state=*s;g->lines=lines;memcpy(g->vertices+g->count,v,n*sizeof *v);g->count+=n;return 0;
+    }
+}
+int pod_glide_gpu_defer_begin(pod_glide_gpu *g) {
+    if(!g||g->recording||g->first)return -1;
+    @autoreleasepool {if(finish(g))return -1;g->recording=1;return 0;}
+}
+int pod_glide_gpu_defer_cancel(pod_glide_gpu *g) {
+    if(!g||!g->recording)return -1;
+    @autoreleasepool {discard_deferred(g);return 0;}
+}
+int pod_glide_gpu_defer_submit(pod_glide_gpu *g,const void *bgra,size_t bytes) {
+    if(!g||!g->recording||!bgra||bytes<(size_t)g->width*g->height*4)return -1;
+    @autoreleasepool {
+        g->recording=0;
+        int bad=pod_glide_gpu_clear_depth(g,0,1) || pod_glide_gpu_write_buffer(g,1,bgra,bytes);
+        for(deferred_draw *d=g->first;!bad && d;d=d->next) {
+            if(g->count && g->replay_texture!=d->texture)bad=batch(g);
+            if(bad)break;
+            g->replay_texture=d->texture;
+            bad=pod_glide_gpu_draw(g,&d->state,d->vertices,d->count,d->lines);
+        }
+        if(!bad)bad=finish(g);
+        if(bad)g->count=0;
+        g->replay_texture=nil;discard_deferred(g);return bad?-1:0;
     }
 }

@@ -1,0 +1,26 @@
+#pragma once
+#define RECOMP_GENERATED_CODE
+#include "recomp_types.h"
+#include "render_original_pipeline.h"
+#ifdef RECOMP_TRACE
+#define POD_ORIGINAL_TRACE(va) recomp_trace_enter(va)
+#else
+#define POD_ORIGINAL_TRACE(va) ((void)0)
+#endif
+#ifndef POD_RENDERER_ENTER_OBSERVE
+#define POD_RENDERER_ENTER_OBSERVE(va) ((void)0)
+#endif
+/* Entry routing also covers indirect calls to the three original object
+ * roots. Direct calls are consumed by the outer call gate. Never patch lifts
+ * or substitute material/polygon paths inside either original renderer. */
+#undef RECOMP_ENTER
+#define RECOMP_ENTER(va) do { \
+    g_cur_func=(va);RECOMP_FLAGS_IN();POD_ORIGINAL_TRACE(va);POD_RENDERER_ENTER_OBSERVE(va); \
+    unsigned _original_entry=(va)==0x42663cu?1u:(va)==0x426720u?2u:(va)==0x427248u?3u:0u; \
+    if(_original_entry) { \
+        RECOMP_REGS_OUT(); \
+        if(pod_render_pipeline_object(_original_entry-1,g_eax,g_edx,g_ebx)){g_esp+=4;return;} \
+        RECOMP_REGS_IN(); \
+    } \
+    if((va)==0x4907f4u)pod_render_pipeline_software_submission(); \
+} while(0)

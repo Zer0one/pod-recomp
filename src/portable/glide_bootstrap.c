@@ -19,6 +19,7 @@ static pod_glide_state state;
 static uint8_t *tmu,*pixels,*presentation,*lfb_storage[2];
 static uint16_t *lfb[2];
 static int locked[2],write_lock[2],window_open,texture_combine_supported=1;
+static int offscreen,offscreen_swapped;
 static uint32_t palette[256],epoch,palette_epoch;
 static uint64_t next_swap,triangles,frames;
 static uint64_t surface_generation;
@@ -39,6 +40,89 @@ static void defaults(void) {
     state.f[4]=state.f[5]=1.0f/256;
     for(unsigned i=0;i<256;i++)gamma_table[i]=(uint8_t)i;
 }
+void pod_glide_offscreen_close(void) {
+    if(!offscreen)return;
+    surface_generation++;next_swap=0;window_open=0;
+    for(unsigned i=0;i<2;i++) {
+        if(lfb_storage[i])hle_free(lfb_storage[i]);
+        lfb_storage[i]=NULL;lfb[i]=NULL;locked[i]=write_lock[i]=0;
+    }
+    pod_glide_gpu_close(gpu);gpu=NULL;
+    free(tmu);tmu=NULL;free(pixels);pixels=NULL;
+    memset(cache,0,sizeof cache);offscreen=offscreen_swapped=0;
+}
+int pod_glide_offscreen_open(unsigned width,unsigned height,char *error,size_t capacity) {
+    if(gpu || window_open || !width || !height || width>1024 || height>1024) {
+        if(error && capacity)snprintf(error,capacity,"Glide context busy or invalid offscreen extent");
+        return -1;
+    }
+    gpu=pod_glide_gpu_open(width,height,error,capacity);if(!gpu)return -1;
+    W=width;H=height;offscreen=1;
+    tmu=calloc(1,TMU_BYTES);pixels=malloc((size_t)W*H*4);
+    for(unsigned i=0;i<2;i++) {
+        lfb_storage[i]=hle_alloc(W*H*2+8192);
+        lfb[i]=lfb_storage[i]?(uint16_t *)(lfb_storage[i]+4096):NULL;
+    }
+    if(!tmu || !pixels || !lfb[0] || !lfb[1]) {
+        if(error && capacity)snprintf(error,capacity,"Glide offscreen allocation failed");
+        pod_glide_offscreen_close();return -1;
+    }
+    memset(cache,0,sizeof cache);memset(palette,0,sizeof palette);
+    epoch=palette_epoch=next_cache=0;triangles=frames=0;
+    texture_combine_supported=1;offscreen_swapped=0;window_open=1;defaults();
+    surface_generation++;return 0;
+}
+int pod_glide_offscreen_begin(const uint32_t *common,size_t bytes) {
+    if(!offscreen || !window_open || !common || bytes<(size_t)W*H*4)return -1;
+    if(pod_glide_gpu_clear_depth(gpu,0,1.0f) ||
+       pod_glide_gpu_write_buffer(gpu,1,common,(size_t)W*H*4))return -1;
+    offscreen_swapped=0;return 0;
+}
+int pod_glide_offscreen_read(uint32_t *destination,size_t bytes) {
+    if(!offscreen || !window_open || !destination || bytes<(size_t)W*H*4)return -1;
+    return pod_glide_gpu_read_buffer(gpu,offscreen_swapped?0:1,destination,bytes);
+}
+static int frame_extent(size_t pitch,size_t bytes) {
+    return offscreen && window_open && pitch>=(size_t)W*2 &&
+        pitch<=SIZE_MAX/H && bytes>=pitch*H;
+}
+static int common_rgb565(const void *common,size_t pitch,size_t bytes) {
+    if(!common || !frame_extent(pitch,bytes))return -1;
+    uint32_t *bgra=(uint32_t *)pixels;
+    for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++) {
+        uint16_t v;memcpy(&v,(const uint8_t *)common+y*pitch+x*2,2);
+        bgra[y*W+x]=0xff000000u|((v>>11)*255/31)<<16|
+            (((v>>5)&63)*255/63)<<8|(v&31)*255/31;
+    }
+    return 0;
+}
+int pod_glide_offscreen_begin_rgb565(const void *common,size_t pitch,size_t bytes) {
+    if(common_rgb565(common,pitch,bytes))return -1;
+    return pod_glide_offscreen_begin((uint32_t *)pixels,(size_t)W*H*4);
+}
+int pod_glide_offscreen_defer_begin(void) {
+    if(!offscreen || !window_open)return -1;
+    if(pod_glide_gpu_defer_begin(gpu))return -1;
+    offscreen_swapped=0;return 0;
+}
+int pod_glide_offscreen_defer_submit_rgb565(const void *common,size_t pitch,size_t bytes) {
+    if(common_rgb565(common,pitch,bytes))return -1;
+    return pod_glide_gpu_defer_submit(gpu,pixels,(size_t)W*H*4);
+}
+int pod_glide_offscreen_defer_cancel(void) {
+    return offscreen && window_open?pod_glide_gpu_defer_cancel(gpu):-1;
+}
+int pod_glide_offscreen_read_rgb565(void *destination,size_t pitch,size_t bytes) {
+    if(!destination || !frame_extent(pitch,bytes))return -1;
+    if(pod_glide_offscreen_read((uint32_t *)pixels,(size_t)W*H*4))return -1;
+    const uint32_t *bgra=(const uint32_t *)pixels;
+    for(unsigned y=0;y<H;y++)for(unsigned x=0;x<W;x++) {
+        uint32_t c=bgra[y*W+x];
+        uint16_t v=((c>>19)&31)<<11|((c>>10)&63)<<5|((c>>3)&31);
+        memcpy((uint8_t *)destination+y*pitch+x*2,&v,2);
+    }
+    return 0;
+}
 static void init(void) {
     fprintf(stderr,"[glide] Init thread=%u\n",hle_thread_id());
     if(!gpu){char error[256];gpu=pod_glide_gpu_open(W,H,error,sizeof error);if(!gpu)hle_fatal("Glide GPU: %s",error);
@@ -48,7 +132,7 @@ static void init(void) {
 static void close_window(void) {
     fprintf(stderr,"[glide] WinClose thread=%u\n",hle_thread_id());
     surface_generation++;next_swap=0;
-    window_open=0;hle_gdi_window_surface(NULL,0,0,0,0);
+    window_open=0;if(!offscreen)hle_gdi_window_surface(NULL,0,0,0,0);
     if(presentation){hle_free(presentation);presentation=NULL;}
     for(unsigned i=0;i<2;i++){if(lfb_storage[i])hle_free(lfb_storage[i]);lfb_storage[i]=NULL;lfb[i]=NULL;locked[i]=0;}
     RET(0,0);
@@ -57,11 +141,11 @@ static void shutdown_glide(void) {
     /* Do not call a RET-bearing shim from another shim. */
     fprintf(stderr,"[glide] Shutdown thread=%u frames=%llu\n",hle_thread_id(),(unsigned long long)frames);
     surface_generation++;next_swap=0;
-    hle_gdi_window_surface(NULL,0,0,0,0);window_open=0;
+    if(!offscreen)hle_gdi_window_surface(NULL,0,0,0,0);window_open=0;
     if(presentation)hle_free(presentation);presentation=NULL;
     for(unsigned i=0;i<2;i++){if(lfb_storage[i])hle_free(lfb_storage[i]);lfb_storage[i]=NULL;lfb[i]=NULL;locked[i]=0;}
     pod_glide_gpu_close(gpu);gpu=NULL;free(tmu);tmu=NULL;free(pixels);pixels=NULL;
-    memset(cache,0,sizeof cache);RET(0,0);
+    memset(cache,0,sizeof cache);offscreen=offscreen_swapped=0;RET(0,0);
 }
 static void query_hardware(void) {
     uint32_t a=A32(0);if(!gpu||!a)RET(0,1);
@@ -95,7 +179,7 @@ static void height(void){RET(window_open?H:0,0);}
  * is not initialized. Late activation messages also arrive during teardown. */
 static void control(void){RET(!window_open||(A32(0)>=1&&A32(0)<=4),1);}
 static void publish(void) {
-    if(!window_open)return;
+    if(!window_open || offscreen)return;
     check(pod_glide_gpu_read_buffer(gpu,0,presentation,W*H*4));
     if(gamma_value!=1)for(size_t i=0;i<W*H*4;i+=4)for(unsigned c=0;c<3;c++)presentation[i+c]=gamma_table[presentation[i+c]];
     hle_gdi_window_touched();
@@ -103,6 +187,9 @@ static void publish(void) {
 static void swap(void) {
     if(!window_open)hle_fatal("Glide swap without an open window");
     unsigned interval=A32(0);if(interval>4)hle_fatal("unsupported swap interval %u",interval);
+    if(offscreen) {
+        check(pod_glide_gpu_swap(gpu));offscreen_swapped=1;frames++;RET(0,1);
+    }
     struct timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);
     uint64_t now=(uint64_t)ts.tv_sec*1000000000ull+ts.tv_nsec,period=1000000000ull/60*(interval?interval:1);
     if(!next_swap||now>next_swap+period)next_swap=now;next_swap+=period;
@@ -177,8 +264,8 @@ static void primitive(unsigned n,int lines){
     for(unsigned i=0;i<n;i++) {
         uint32_t a=A32(i);if(!a)hle_fatal("null Glide vertex");
         float f[12];memcpy(f,hle_ptr(a),sizeof f);
-        unsigned bad=pod_glide_vertex_decode(&state,f,&v[i]);
-        if(bad)hle_fatal("nonfinite active Glide vertex attribute %u (depth=%u color=%u/%u/%u alpha=%u)",bad-1,state.p[GS_DEPTH_MODE],state.p[GS_COLOR_FUNC],state.p[GS_COLOR_LOCAL],state.p[GS_COLOR_OTHER],state.p[GS_ALPHA_SOURCE]);
+        unsigned bad=pod_glide_vertex_decode_rgb565(&state,f,&v[i]);
+        if(bad)hle_fatal("nonfinite active Glide vertex attribute %u (depth=%u color=%u/%u/%u alpha=%u blend=%u/%u/%u/%u)",bad-1,state.p[GS_DEPTH_MODE],state.p[GS_COLOR_FUNC],state.p[GS_COLOR_LOCAL],state.p[GS_COLOR_OTHER],state.p[GS_ALPHA_SOURCE],state.p[GS_SRC_RGB],state.p[GS_DST_RGB],state.p[GS_SRC_ALPHA],state.p[GS_DST_ALPHA]);
     }
     if(triangles==0)fprintf(stderr,"[glide] first primitive: ooz=%g oow=%g sow=%g tow=%g q=%g depthMode=%u compare=%u\n",v[0].ooz,v[0].oow,v[0].sow,v[0].tow,v[0].q,state.p[GS_DEPTH_MODE],state.p[GS_DEPTH_CMP]);
     check(pod_glide_gpu_draw(gpu,&draw_state,v,n,lines));if(!lines)triangles++;
@@ -202,3 +289,20 @@ const win32hle_shim pod_glide_bootstrap_shims[]={
  {"_grTexCalcMemRequired@16",tex_mem},{"_grTexMinAddress@4",tex_min},{"_grTexDownloadMipMap@16",tex_download},{"_grTexDownloadTable@12",tex_table},{"_grTexSource@16",tex_source},
  {"_grLfbLock@24",lfb_lock},{"_grLfbUnlock@8",lfb_unlock},{"_grLfbWriteRegion@32",lfb_region},{NULL,NULL}
 };
+
+uint64_t pod_glide_texture_fingerprint(unsigned address,unsigned lod,unsigned aspect,unsigned format,uint16_t prefix[8]) {
+    unsigned w,h,bytes=pod_glide_texture_bpp(format);
+    if(!gpu || !tmu || !bytes || pod_glide_texture_extent(lod,aspect,&w,&h) ||
+       address>TMU_BYTES || (size_t)w*h*bytes>TMU_BYTES-address)return 0;
+    uint64_t hash=UINT64_C(14695981039346656037);
+    for(unsigned i=0;i<w*h;i++) {
+        unsigned value=tmu[address+i*bytes];
+        if(bytes==2)value|=(unsigned)tmu[address+i*2+1]<<8;
+        uint32_t c=decode(value,format);
+        unsigned rgb=((c>>19)&31)<<11|((c>>10)&63)<<5|((c>>3)&31);
+        if(prefix && i<8)prefix[i]=(uint16_t)rgb;
+        hash=(hash^(rgb&255))*UINT64_C(1099511628211);
+        hash=(hash^(rgb>>8))*UINT64_C(1099511628211);
+    }
+    return hash;
+}

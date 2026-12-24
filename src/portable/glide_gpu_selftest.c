@@ -21,6 +21,19 @@ int main(void) {
     if(pod_glide_vertex_decode(&attributes,guest,&decoded)||decoded.q!=guest[8])return 1;
     guest[0]=NAN;
     if(pod_glide_vertex_decode(&attributes,guest,&decoded)!=1)return 1;
+    /* Original POD opaque constant-color faces can leave vertex alpha
+     * uninitialized. It is unused by an RGB565 ONE/ZERO draw, but remains
+     * mandatory for source-alpha blending or iterated-alpha RGB combining. */
+    attributes=(pod_glide_state){0};
+    attributes.p[GS_COLOR_FUNC]=1;attributes.p[GS_COLOR_LOCAL]=1;
+    attributes.p[GS_ALPHA_SOURCE]=1;attributes.p[GS_SRC_RGB]=4;
+    guest[0]=2;guest[7]=NAN;
+    if(pod_glide_vertex_decode_rgb565(&attributes,guest,&decoded)||decoded.a!=255)return 1;
+    if(pod_glide_vertex_decode(&attributes,guest,&decoded)!=8)return 1;
+    attributes.p[GS_SRC_RGB]=1;
+    if(pod_glide_vertex_decode_rgb565(&attributes,guest,&decoded)!=8)return 1;
+    attributes.p[GS_SRC_RGB]=4;attributes.p[GS_COLOR_FUNC]=2;attributes.p[GS_COLOR_LOCAL]=0;
+    if(pod_glide_vertex_decode_rgb565(&attributes,guest,&decoded)!=8)return 1;
     unsigned w,h,bytes;
     float scale_s,scale_t;
     if(pod_glide_texture_extent(0,0,&w,&h)||w!=256||h!=32)return 1;
@@ -159,6 +172,40 @@ int main(void) {
     failed|=image[center]!=0||image[center+2]!=255;
     st.p[GS_TEXTURE]=128;
     failed|=pod_glide_gpu_draw(gpu,&st,tri,3,0)!=-1;
+    /* A late CPU background must not replace prior captured geometry. Slot
+     * reuse must retain the old texture, and caller state/vertices are copied. */
+    st=(pod_glide_state){0};st.p[GS_WIDTH]=st.p[GS_RIGHT]=32;
+    st.p[GS_HEIGHT]=st.p[GS_BOTTOM]=16;st.p[GS_SRC_RGB]=st.p[GS_SRC_ALPHA]=4;
+    st.p[GS_TEXTURE]=1;st.p[GS_COLOR_FUNC]=3;st.p[GS_COLOR_FACTOR]=8;
+    st.p[GS_COLOR_OTHER]=1;st.p[GS_ALPHA_SOURCE]=2;st.f[4]=st.f[5]=1;
+    st.p[GS_TEX_FUNC]=1;
+    pod_glide_vertex captured[3]={{.x=0,.y=0,.q=1},{.x=16,.y=0,.q=1},{.x=0,.y=16,.q=1}};
+    uint32_t background[32*16],red=0xffff0000,green=0xff00ff00;
+    for(unsigned i=0;i<32*16;i++)background[i]=0xff0000ff;
+    failed|=pod_glide_gpu_texture(gpu,0,1,1,1,&red,4)!=0;
+    failed|=pod_glide_gpu_defer_begin(gpu)!=0;
+    failed|=pod_glide_gpu_defer_begin(gpu)!=-1;
+    failed|=pod_glide_gpu_draw(gpu,&st,captured,3,0)!=0;
+    failed|=pod_glide_gpu_texture(gpu,0,1,1,1,&green,4)!=0;
+    for(unsigned i=0;i<3;i++)captured[i].x+=16;
+    failed|=pod_glide_gpu_draw(gpu,&st,captured,3,0)!=0;
+    memset(captured,0,sizeof captured);st.p[GS_COLOR_FUNC]=0;
+    failed|=pod_glide_gpu_read(gpu,image,sizeof image)!=-1;
+    failed|=pod_glide_gpu_clear(gpu,0)!=-1;
+    failed|=pod_glide_gpu_write_buffer(gpu,1,background,sizeof background)!=-1;
+    failed|=pod_glide_gpu_swap(gpu)!=-1;
+    failed|=pod_glide_gpu_defer_submit(gpu,NULL,sizeof background)!=-1;
+    failed|=pod_glide_gpu_defer_submit(gpu,background,sizeof background)!=0;
+    failed|=pod_glide_gpu_read(gpu,image,sizeof image)!=0;
+    uint32_t sample;memcpy(&sample,image+(2*32+2)*4,4);failed|=sample!=red;
+    memcpy(&sample,image+(2*32+18)*4,4);failed|=sample!=green;
+    memcpy(&sample,image+(14*32+30)*4,4);failed|=sample!=0xff0000ff;
+    failed|=pod_glide_gpu_defer_begin(gpu)!=0;
+    failed|=pod_glide_gpu_defer_cancel(gpu)!=0;
+    failed|=pod_glide_gpu_read(gpu,image,sizeof image)!=0;
+    memcpy(&sample,image+(2*32+2)*4,4);failed|=sample!=red;
+    failed|=pod_glide_gpu_defer_cancel(gpu)!=-1;
+    failed|=pod_glide_gpu_defer_begin(gpu)!=0; /* Close cancels an open capture. */
     pod_glide_gpu_close(gpu);
     fprintf(stderr,"Metal buffers/depth/textured triangles: %s\n",failed?"FAIL":"PASS");
     return failed;

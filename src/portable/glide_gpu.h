@@ -29,4 +29,12 @@ int pod_glide_gpu_texture(pod_glide_gpu *gpu,unsigned slot,unsigned width,unsign
                          unsigned levels,const uint32_t *bgra,size_t bytes);
 int pod_glide_gpu_draw(pod_glide_gpu *gpu,const pod_glide_state *state,
                       const pod_glide_vertex *vertices,unsigned count,int lines);
+/* Capture draws before the common CPU background is available. Capture copies
+ * vertices/state and retains each bound texture version. Texture uploads stay
+ * legal; color read/write/clear/swap reject an open capture. Submit seeds the
+ * back buffer, clears depth and executes the draws in order. Bad submit inputs
+ * leave capture open; cancel/close discard it. Native values only. */
+int pod_glide_gpu_defer_begin(pod_glide_gpu *gpu);
+int pod_glide_gpu_defer_submit(pod_glide_gpu *gpu,const void *bgra,size_t bytes);
+int pod_glide_gpu_defer_cancel(pod_glide_gpu *gpu);
 void pod_glide_gpu_close(pod_glide_gpu *gpu);

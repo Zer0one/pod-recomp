@@ -5,6 +5,11 @@ versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- macOS, opt-in (`POD_UNIFIED_RENDERER=ON`): a RENDER control in the main menu selects the
+  original Software or the original 3Dfx drawing, over one shared game and its 2D. The
+  choice is saved. Limited to one 640x480 view (docs/RENDER_UNIFICATION.md).
+
 ### Fixed
 - Seven menu callbacks named only by a table in the data were missing from the lift, so
   Options kept its placeholder texts and the control and car settings menus did not

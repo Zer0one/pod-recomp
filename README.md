@@ -29,7 +29,8 @@ its `lift32` writes the C, and its `native32` runtime hosts it.
 
 The Windows release status below is retained from upstream. This fork also
 has an experimental **native ARM64/macOS host**, with SDL effects, lifted
-Indeo playback and CUE-based CD music. See [the native guide](docs/MACOS_NATIVE.md)
+Indeo playback, CUE-based CD music and, in an opt-in build, a **RENDER** control in the
+main menu that selects the original Software or 3Dfx drawing. See [the native guide](docs/MACOS_NATIVE.md)
 for build instructions, verification evidence and remaining limitations.
 [Module ownership](docs/FRONTEND_ARCHITECTURE.md) tracks preparation for a
 future Libretro frontend and the dependencies still to isolate.

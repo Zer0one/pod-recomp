@@ -46,6 +46,10 @@ separately. A relocatable package is a further check beyond a local build.
 | `glide_texture.c` | Texture format conversion, mip layout and aspect coordinate scale | Native C data only |
 | `glide_vertex.c` | Active-attribute decoding, default shared FBI/TMU reciprocal W | Native C data only |
 | `glide_gpu.h` | Concrete offscreen GPU resource/draw contract | No guest pointers, SDL windows or Metal types |
+| `render_original_pipeline.c` | Whole Software/Glide selection and common background/3D/foreground ordering | Guest call gates; no window, files, CLI or process termination |
+| `render_original_scene.c`, `glide_original.c` | POD pose/light/model ABI, private original graphics resources and dispatch | Frontend-supplied decoded asset streams; existing HLE machine globals |
+| `render_style_menu.c` | Common MMX menu widgets, original bitmap frames, style labels | Guest menu ABI; frontend-provided raw asset/persistence callbacks |
+| `menu_bitmap.c`, `resource_stream.c` | Original IMG/glyph decoding and POD asset codec | Native C memory buffers only |
 | `src/macos/glide_metal.m`, `glide_shader.metal` | Metal buffers, texture upload, draw batches and shader | macOS-only optional backend |
 | `host.c` | CLI, paths, SDL/Cocoa lifecycle, scripts, watchdog, captures, worker startup | Standalone application only |
 
@@ -143,8 +147,8 @@ thread/lifecycle limitations, rather than reusing it inside `retro_run`.
 
 ## Experimental accelerated path
 
-Only the separate Glide guest target links the GPU backend. The default MMX
-software standalone retains its HLE rendering path and build dependencies.
+The separate Glide reference guest and opt-in unified MMX target link the GPU
+backend. The default MMX build retains its HLE software drawing dependencies.
 The Glide service owns copied vertex/state/texture data; GPU command buffers
 retain native resources through completion. Front/back color buffers are
 independent, and readback/upload/swap complete queued draws before CPU access.
@@ -166,3 +170,48 @@ original game cleanup stop its renderer and acknowledge audio, then honors the
 final graphics shutdown. This repairs the tested standalone exit routes; it
 does not replace guest threads with a pull-driven frontend or make the current
 global runtime safe to unload/reinitialize as a Libretro core.
+
+## Original renderer unification
+
+The implemented development path is one MMX simulation and common MMX 2D, with
+original Software and Glide drawing selected through a main-menu RENDER field.
+The original Glide renderer-only slice now has private data/import ABI adapters;
+MMX triangle/quad scene packets retain geometry depth before software-specific
+preparation discards it, as diagnostic evidence. Production selection is
+above primitive preparation, using complete original 3D renderer blocks;
+projection, clipping and resource helpers may remain duplicated. Simulation and
+MMX 2D remain shared. These services own no window, CLI or process policy.
+`POD_UNIFIED_RENDERER=ON` connects them to the standalone. The default remains
+OFF while bounded coverage is expanded; a working single-view path is not
+full-game certification.
+
+`resource_stream.c` is a shared in-memory POD asset codec/cursor without HLE,
+SDL or filesystem dependencies. `render_scene_state.c` owns MMX pose/view ABI
+reads; its value structs expose no graphics API types. The original Glide block
+applies those poses to its own models without replacing geometry/materials.
+
+The isolated original object/resource block has synchronous asset-read and
+scene-allocation ownership, and an offscreen Glide service composes into a common
+padded RGB565 frame without replacing the shared 2D surface. Real resource parsing
+and selected original models have been tested through Metal. The separate full
+Glide guest remains a reference. `render_original_scene.c` associates live MMX model
+loads with original BV4/BL4 assets through a frontend-supplied memory-stream
+provider. File-scoped model ordinals support arena reloads, while private
+graphics caches remain scene-service owned. Global/local/neighbor lighting
+lists and transforms have private ownership. `scene_verify.c` is standalone
+diagnostic ownership: it samples those
+calls offscreen, keeps software presentation and owns neither game logic nor
+production renderer selection. `render_original_pipeline.c` instead captures
+whole original Glide object commands, composes over the common background at
+the original flush and leaves the MMX HUD/foreground afterwards. Its current
+target is single-view 640×480 RGB565. The host handles errors and termination,
+owns renderer.cfg persistence and supplies asset readers. Menu bitmap parsing
+has no OS/SDL dependency. The same concrete block boundary can later accept D3D,
+but no D3D backend or Libretro frontend is implemented.
+See [RENDER_UNIFICATION.md](RENDER_UNIFICATION.md) and the
+[UI comparison register](RENDER_UI_COMPARISON.md) for actual evidence and limits.
+
+The optional MMX integer raster in `render_mmx.c` / `raster_metal.m` is a suspended,
+default-OFF experiment. No further raster features are part of unification;
+its earlier tests do not validate the original Glide integration. Its historical
+coverage is recorded in [RENDER_BOUNDARY.md](RENDER_BOUNDARY.md).
