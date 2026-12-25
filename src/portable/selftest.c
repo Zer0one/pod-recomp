@@ -10,6 +10,8 @@
 #include "pe_loader.h"
 #include "dinput.h"
 #include "input_sdl.h"
+#include "joystick.h"
+#include "joystick_sdl.h"
 #include "audio.h"
 static volatile int worker_count;
 #ifdef __APPLE__
@@ -278,14 +280,59 @@ static void tap_test(void) {
     #undef NEXT
     SDL_SetEventFilter(NULL,NULL); SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }
+static uint32_t joystick_read(unsigned index,uint32_t info) {
+    uint32_t a[2]={index,info};
+    memset(hle_ptr(info),0,0x34); MEM32(info)=0x34; MEM32(info+4)=0xff;
+    return hle_call_guest(hle_resolve("joyGetPosEx"),2,a);
+}
+static void joystick_test(void) {
+    uint32_t *storage=hle_alloc(1024),info=hle_va(storage),caps=info+0x40,a[3]={0,caps,0x194};
+    CHECK(joystick_read(0,info)==167 && joystick_read(7,info)==167);
+    pod_joystick state={.present=1,.x=0,.y=65535,.buttons=5,.button_count=12,.name="Test pad"};
+    pod_joystick_set(1,&state);
+    CHECK(joystick_read(0,info)==167 && joystick_read(1,info)==0);
+    CHECK(MEM32(info+8)==0 && MEM32(info+12)==65535 && MEM32(info+0x20)==5 && MEM32(info+0x24)==2);
+    CHECK(hle_call_guest(hle_resolve("joyGetDevCapsA"),3,a)==167);
+    a[0]=1; CHECK(hle_call_guest(hle_resolve("joyGetDevCapsA"),3,a)==0);
+    CHECK(!strcmp((char *)hle_ptr(caps+4),"Test pad") && MEM32(caps+0x3c)==12 && MEM32(caps+0x28)==0xffff);
+    a[2]=4; CHECK(hle_call_guest(hle_resolve("joyGetDevCapsA"),3,a)==165);
+    pod_joystick_set(1,NULL); CHECK(joystick_read(1,info)==167);
+    hle_free(storage);
+}
+static void gamepad_test(void) {
+    uint32_t *storage=hle_alloc(256),info=hle_va(storage);
+    CHECK(!pod_gamepad_init());
+    if(SDL_NumJoysticks()) fprintf(stderr,"SKIP: a real joystick is connected\n");
+    else {
+        int index=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+            SDL_CONTROLLER_AXIS_MAX,SDL_CONTROLLER_BUTTON_MAX,0);
+        CHECK(index>=0);
+        SDL_Joystick *pad=SDL_JoystickOpen(index); CHECK(pad);
+        #define PUMP() (pod_gamepad_pump(),joystick_read(0,info))
+        SDL_JoystickSetVirtualAxis(pad,SDL_CONTROLLER_AXIS_LEFTX,3000); /* not quite centred */
+        SDL_JoystickSetVirtualAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERLEFT,-32768);
+        SDL_JoystickSetVirtualAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERRIGHT,-32768);
+        CHECK(PUMP()==0); CHECK(MEM32(info+8)==32768 && MEM32(info+12)==32768 && MEM32(info+0x20)==0);
+        SDL_JoystickSetVirtualAxis(pad,SDL_CONTROLLER_AXIS_LEFTX,-32768);
+        SDL_JoystickSetVirtualAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERRIGHT,32767);
+        SDL_JoystickSetVirtualButton(pad,SDL_CONTROLLER_BUTTON_A,1);
+        SDL_JoystickSetVirtualButton(pad,SDL_CONTROLLER_BUTTON_DPAD_DOWN,1);
+        CHECK(PUMP()==0); CHECK(MEM32(info+8)<=1 && MEM32(info+12)==65535 && MEM32(info+0x20)==(1u|1u<<11));
+        CHECK(joystick_read(1,info)==167);
+        SDL_JoystickClose(pad); SDL_JoystickDetachVirtual(index); CHECK(PUMP()==167);
+        #undef PUMP
+    }
+    pod_gamepad_shutdown(); hle_free(storage);
+}
 int main(void) {
-    win32hle_register(pod_audio_shims);
+    win32hle_register(pod_audio_shims); win32hle_register(pod_joystick_shims);
     recomp_host_init(); win32hle_register(pod_dinput_shims);
     CPUID_impl(1,0,0,0);
     CHECK(g_eax==0x543 && (g_edx & (1u<<23)));
     CPUID_impl(0,0,0,0);
     CHECK(g_eax==1 && g_ebx==0x756e6547 && g_ecx==0x6c65746e && g_edx==0x49656e69);
     loader_test(); keyboard_test(); thread_test(); window_test(); audio_test(); tap_test();
+    joystick_test(); gamepad_test();
     printf("POD portable selftest: %d failures\n",failures);
     return failures!=0;
 }

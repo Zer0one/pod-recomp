@@ -23,6 +23,8 @@
 #include "cd_audio.h"
 #include "compat.h"
 #include "input_sdl.h"
+#include "joystick.h"
+#include "joystick_sdl.h"
 #if defined(POD_SCENE_VERIFY) || defined(POD_UNIFIED_RENDERER)
 #include "glide_bootstrap.h"
 #ifdef POD_SCENE_VERIFY
@@ -193,6 +195,7 @@ static void pump(void) {
     pod_mouse_pump();
     hle_screen_pump();
     win32hle_trace=trace;
+    pod_gamepad_pump();
     pod_audio_pump();
     pod_cd_pump();
     if (!headless && !SDL_GetKeyboardFocus()) pod_keyboard_release();
@@ -478,6 +481,7 @@ int main(int argc,char **argv) {
     hle_set_command_line("\"C:\\" POD_GUEST_IMAGE "\"");
     pod_compat_register(videos,POD_GUEST_DESKTOP_BPP);
     win32hle_register(pod_dinput_shims);
+    win32hle_register(pod_joystick_shims);
     win32hle_register(pod_audio_shims);
     win32hle_register(pod_mixer_shims);
     win32hle_register(pod_winsock_shims);
@@ -565,6 +569,8 @@ int main(int argc,char **argv) {
     pod_audio_init(audio_capture);
     if (pod_cd_init(cd_cue,cd_capture)) return 1;
     pod_mouse_init();
+    /* A pad plugged into the machine must not drive a scripted run. */
+    if (!headless) pod_gamepad_init();
     hle_screen_key_hook=on_key; hle_set_pump_hook(pump); hle_on_exit=finish;
     hle_dialog_hook=dialog_diagnostic;
     if (window_log) hle_proc_hook=window_diagnostic;

@@ -116,8 +116,17 @@ of the speakers. Playback at the physical output and listening remain
 unqualified. Keyboard input is
 implemented through a guest-ABI DirectInput device with a buffered queue,
 notification events, and key release on focus loss. Mouse window messages
-are supplied by the existing HLE; joysticks and controllers are not provided
-by this prototype.
+are supplied by the existing HLE.
+
+The first two gamepads, wheels or joysticks connected are the game's Joy 1 and Joy 2.
+Left stick and directional pad are its two axes. Buttons 1 to 10 are A, B, X, Y, the two
+shoulder buttons, Back, Start and the two stick presses; 11 and 12 are the triggers. By
+default Button 1 accelerates, Button 2 brakes, up and down change gear; Options, Controls
+changes them. In a split screen the second player uses a gamepad by default.
+
+In the menus the stick moves and Button 1 chooses. A device without an SDL gamepad mapping
+keeps its own button order. Headless runs ignore them. Only a simulated gamepad has been
+tried so far.
 
 The guest runs on a worker while SDL/Cocoa pumping stays on the main thread.
 The local runtime patch adds Watcom PE section handling, DirectDraw surface

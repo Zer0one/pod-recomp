@@ -24,8 +24,8 @@ The opt-in unified build (`POD_UNIFIED_RENDERER=ON`) selects original Software o
 Glide drawing from the main menu; see [RENDER_UNIFICATION.md](docs/RENDER_UNIFICATION.md).
 Remaining for it:
 
-- Game controllers. The controls menu gives the second player of a split screen a gamepad,
-  and the macOS host does not read any, so that player cannot drive.
+- Game controllers on macOS with real hardware: they have been tried with a simulated
+  gamepad only. The game reads two axes, so pedals on axes of their own do nothing.
 - The end of a split-screen race and of a whole championship. A single race finishes with
   both drawings, and a championship goes on to its second race. All 16 circuits of the first
   menu page start and draw; only Pompeii and Beltane have been raced to the end.

@@ -9,6 +9,9 @@ versions follow [SemVer](https://semver.org/).
 - macOS, opt-in (`POD_UNIFIED_RENDERER=ON`): a RENDER control in the main menu selects the
   original Software or the original 3Dfx drawing, over one shared game and its 2D. The
   choice is saved. Limited to 640x480 (docs/RENDER_UNIFICATION.md).
+- macOS: gamepads, wheels and joysticks. The first two connected are the game's Joy 1 and
+  Joy 2; they work in the menus and in races, and let the second player of a split screen
+  drive (docs/MACOS_NATIVE.md).
 
 ### Changed
 - macOS: the intro videos play at start-up, like the original. Esc, Space or Enter skips
