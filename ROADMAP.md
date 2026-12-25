@@ -27,8 +27,9 @@ Remaining for it:
 - Game controllers on macOS with real hardware: they have been tried with a simulated
   gamepad only. The game reads two axes, so pedals on axes of their own do nothing.
 - The end of a split-screen race and of a whole championship. A single race finishes with
-  both drawings, and a championship goes on to its second race. All 16 circuits of the first
-  menu page start and draw; only Pompeii and Beltane have been raced to the end.
+  both drawings, and a championship goes on to its second race. With 3Dfx, 14 of the 16
+  circuits of the first menu page have been raced to the ranking; Plant 21 and Galleria ran
+  for twelve minutes without reaching it, because the test driver kept hitting walls.
 - Relift the separate Glide reference: six of its menu callbacks are still missing.
 - Make scripted runs fail on an unresolved indirect call.
 
