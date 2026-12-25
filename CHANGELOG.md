@@ -19,6 +19,8 @@ versions follow [SemVer](https://semver.org/).
   `INSTALL/IR41_32.DLL`.
 
 ### Fixed
+- macOS: after the last race of a championship the game asked for its CD for ever. It checks
+  that the CD has no free space and cannot be written, which is now so.
 - Software drawing: tyre smoke was solid white stripes. The game writes the opacity step
   into its own code as a 16-bit value, and the lift kept the placeholder. Run
   `run_lift.py` again to pick it up.

@@ -113,6 +113,13 @@ POD walks the drive letters for a CD-ROM labeled `POD`, `POD_POD_POD` or
 free letter (`DefineDosDevice`, no admin) and answers `GetDriveTypeA` and
 `GetVolumeInformationA` for it.
 
+After the last race of a championship (window message 0x432) POD also wants
+`GetDiskFreeSpaceA` to report no free space on that drive, as on a real CD, and
+asks for the disc again until it does; message 0x430 wants creating `Pod.tmp`
+there to fail. The macOS host answers both (`src/portable/compat.c`). The Windows
+host does not, so a championship should hang at its end there; this has not been
+tried.
+
 The music is Red Book audio (the CUE: track 1 data, track 2 audio), played
 through MCI's `cdaudio`. A folder has no audio tracks, so the real open fails
 with MCI error 0x10A and POD opens an error dialog (`USERMSG_INITERROR`,

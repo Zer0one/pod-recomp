@@ -6,7 +6,7 @@
 #include "compat.h"
 #include "codec.h"
 #include "video_present.h"
-static uint32_t profile_string,ddraw_base;
+static uint32_t profile_string,ddraw_base,create_file,free_space;
 static uint32_t device_caps_base;
 static unsigned desktop_bits;
 static void device_caps(void) {
@@ -33,6 +33,21 @@ static void volume_info(void) {
     if (A32(5)) MEM32(A32(5))=0;
     if (ASTR(6) && A32(7)) snprintf(ASTR(6),A32(7),"CDFS");
     RET(1,8);
+}
+/* A CD cannot be written and has no free space. POD checks the space after a
+ * championship, and creating Pod.tmp from one of its menus. It asks for the CD
+ * again for as long as either succeeds. */
+static void open_file(void) {
+    if (is_cd(ASTR(0)) && ((A32(1)&0x40000000u) || (A32(4)!=3 && A32(4)!=4))) {
+        hle_set_last_error(19); RET(0xffffffffu,7); /* ERROR_WRITE_PROTECT */
+    }
+    recomp_lookup_import(create_file)();
+}
+static void disk_free_space(void) {
+    if (!is_cd(ASTR(0))) { recomp_lookup_import(free_space)(); return; }
+    static const uint32_t disc[]={1,2048,0,333000}; /* 74 minutes of sectors */
+    for (unsigned i=0;i<4;i++) if (A32(i+1)) MEM32(A32(i+1))=disc[i];
+    RET(1,5);
 }
 static void ini_string(void) {
     if (win32hle_trace) fprintf(stderr,"[ini] %s / %s (%s)\n",ASTR(0)?ASTR(0):"",ASTR(1)?ASTR(1):"",ASTR(5)?ASTR(5):"");
@@ -134,7 +149,8 @@ static void open_icon(void) {
 static const win32hle_shim shims[]={
     {"GetWindowsDirectoryA",windows_dir},{"GetDriveTypeA",drive_type},
     {"GetSystemDirectoryA",system_dir},
-    {"GetVolumeInformationA",volume_info},{"GetPrivateProfileStringA",ini_string},
+    {"GetVolumeInformationA",volume_info},{"CreateFileA",open_file},
+    {"GetDiskFreeSpaceA",disk_free_space},{"GetPrivateProfileStringA",ini_string},
     {"AVIFileOpenA",avi_open},{"MessageBoxA",message_box},
     {"GetModuleFileNameW",no_unicode3},{"SetEnvironmentVariableW",no_unicode2},
     {"GetCommandLineW",no_unicode0},
@@ -170,11 +186,19 @@ void pod_compat_bind(void) {
             original[0].name="POD::DirectDrawBase"; original[0].fn=s->fn;
             win32hle_register(original); ddraw_base=hle_resolve(original[0].name);
         }
-    /* Save the toolkit's implementation for all non-video INI queries. */
+    /* The toolkit's implementations, for other drives and non-video INI queries. */
     for (const win32hle_shim *s=win32hle_kernel32_ext;s->name;s++)
         if (!strcmp(s->name,"GetPrivateProfileStringA")) {
             static win32hle_shim original[2];
             original[0].name="POD::ProfileStringBase"; original[0].fn=s->fn;
             win32hle_register(original); profile_string=hle_resolve(original[0].name);
+        } else if (!strcmp(s->name,"CreateFileA")) {
+            static win32hle_shim original[2];
+            original[0].name="POD::CreateFileBase"; original[0].fn=s->fn;
+            win32hle_register(original); create_file=hle_resolve(original[0].name);
+        } else if (!strcmp(s->name,"GetDiskFreeSpaceA")) {
+            static win32hle_shim original[2];
+            original[0].name="POD::DiskFreeSpaceBase"; original[0].fn=s->fn;
+            win32hle_register(original); free_space=hle_resolve(original[0].name);
         }
 }
