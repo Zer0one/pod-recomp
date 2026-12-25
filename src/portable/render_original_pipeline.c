@@ -219,12 +219,20 @@ void pod_render_pipeline_fence(uint32_t function,int after) {
      * nothing else clears what the previous frame left here. The mirror starts
      * from a black rectangle, which shows around it as its frame (4A6AE2). */
     uint32_t left=0,top=0,width=640,height=480;
-    int mirror=pod_render_mirror_from_mmx();
-    if(mirror) {
+    int mirror=pod_render_mirror_from_mmx(),split=!mirror && MEM32(0x673344)>1;
+    if(mirror || split) {
         pod_render_view view;
-        if(pod_render_view_from_mmx(&view)){fail("mirror area");return;}
-        left=view.origin[0]-view.frame;width=view.width+2*view.frame;
-        top=view.origin[1]-view.frame;height=view.height+2*view.frame;
+        if(pod_render_view_from_mmx(&view)){fail("view area");return;}
+        if(mirror) {
+            left=view.origin[0]-view.frame;width=view.width+2*view.frame;
+            top=view.origin[1]-view.frame;height=view.height+2*view.frame;
+        } else { /* Each player's view must keep those already drawn. */
+            left=view.origin[0]+view.bounds[0];width=view.bounds[1]-view.bounds[0]+1;
+            top=view.origin[1]+view.bounds[2];height=view.bounds[3]-view.bounds[2]+1;
+        }
+        if(left>640 || width>640-left || top>480 || height>480-top) {
+            fail("view area");return;
+        }
     }
     if(mirror || pipeline.sky)
         for(uint32_t y=top;y<top+height;y++)

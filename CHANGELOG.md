@@ -21,6 +21,8 @@ versions follow [SemVer](https://semver.org/).
   `run_lift.py` again to pick it up.
 - macOS, 3Dfx drawing: the sky and the horizon are those of the original 3Dfx game; they
   were missing or taken from the Software one.
+- macOS, 3Dfx drawing: in a split screen, the sky of the second player blacked out the view
+  of the first.
 - macOS, 3Dfx drawing: a second race in the same session kept the textures of the first
   circuit, or never finished loading.
 - macOS, 3Dfx drawing: the glossy floors of Sewer and Plant 21 were not drawn, leaving

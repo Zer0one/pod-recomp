@@ -24,10 +24,11 @@ The opt-in unified build (`POD_UNIFIED_RENDERER=ON`) selects original Software o
 Glide drawing from the main menu; see [RENDER_UNIFICATION.md](docs/RENDER_UNIFICATION.md).
 Remaining for it:
 
-- A complete split-screen race with two players. All 16 circuits of the first menu page
-  start and draw with Software and 3Dfx; complete races on them are still to be played.
-- The championship end menu, which needs a finished race. Graphics Options is disabled by
-  the original game.
+- Game controllers. The controls menu gives the second player of a split screen a gamepad,
+  and the macOS host does not read any, so that player cannot drive.
+- The end of a split-screen race and of a whole championship. A single race finishes with
+  both drawings, and a championship goes on to its second race. All 16 circuits of the first
+  menu page start and draw; only Pompeii and Beltane have been raced to the end.
 - Relift the separate Glide reference: six of its menu callbacks are still missing.
 - Make scripted runs fail on an unresolved indirect call.
 
